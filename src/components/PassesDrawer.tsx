@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   CheckCircle2,
+  ExternalLink,
   Home,
   MapPin,
   MinusCircle,
@@ -103,8 +104,8 @@ export function PassesDrawer({
           </p>
           <h2 className="mt-2 font-display text-3xl font-medium text-white sm:text-4xl">
             {locale === "pt-PT"
-              ? "Voos, apartamento em Favoriten e passes urbanos"
-              : "Flights, Favoriten basecamp & city passes"}
+              ? "Voos, estadia em Favoriten e passes urbanos"
+              : "Flights, Favoriten stay & city passes"}
           </h2>
           <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
@@ -176,12 +177,37 @@ export function PassesDrawer({
                 </span>
               </div>
               <h4 className="mt-2 font-display text-2xl font-medium text-[var(--ink-primary)]">
-                {localizeVenueName(stay.name, locale)}
+                {stay.externalUrl ? (
+                  <a
+                    href={stay.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="transition-colors hover:text-[var(--accent-garnet)] hover:underline"
+                  >
+                    {localizeVenueName(stay.name, locale)}
+                  </a>
+                ) : (
+                  localizeVenueName(stay.name, locale)
+                )}
               </h4>
               <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
                 {stay.address}
               </p>
+
+              {stay.externalUrl && (
+                <div className="mt-3">
+                  <a
+                    href={stay.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {t.stayWebsite}
+                  </a>
+                </div>
+              )}
 
               {stay.checkInNotePt && (
                 <div className="mt-5 border-t border-[var(--border-hairline)] pt-4 text-sm leading-relaxed text-[var(--ink-secondary)]">

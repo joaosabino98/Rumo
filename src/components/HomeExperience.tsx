@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
+  ExternalLink,
   Home,
   MapPin,
   PlaneLanding,
@@ -435,7 +436,18 @@ export function HomeExperience({
                   <span>{t.stayAnchor}</span>
                 </div>
                 <h3 className="mt-2 font-display text-xl font-medium text-[var(--ink-primary)]">
-                  {localizeVenueName(stay.name, locale)}
+                  {stay.externalUrl ? (
+                    <a
+                      href={stay.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="transition-colors hover:text-[var(--accent-garnet)] hover:underline"
+                    >
+                      {localizeVenueName(stay.name, locale)}
+                    </a>
+                  ) : (
+                    localizeVenueName(stay.name, locale)
+                  )}
                 </h3>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
                   <MapPin className="h-3.5 w-3.5 shrink-0" />
@@ -444,6 +456,19 @@ export function HomeExperience({
                 <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
                   {pickLocale(locale, stay.checkInNotePt, stay.checkInNoteEn)}
                 </p>
+                {stay.externalUrl && (
+                  <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
+                    <a
+                      href={stay.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      {t.stayWebsite}
+                    </a>
+                  </div>
+                )}
               </div>
             )}
 

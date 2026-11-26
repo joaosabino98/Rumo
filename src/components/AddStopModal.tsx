@@ -63,6 +63,7 @@ export function AddStopModal({
         : editStop.notesEn
       : ""
   );
+  const [externalUrl, setExternalUrl] = useState(editStop?.externalUrl ?? "");
   const [batchText, setBatchText] = useState("");
   const [searchHits, setSearchHits] = useState<
     { name: string; address: string; lat: number; lng: number }[]
@@ -138,6 +139,7 @@ export function AddStopModal({
             priceInfoEn: locale === "en" ? priceInfo : editStop.priceInfoEn,
             notesPt: locale === "pt-PT" ? notes : editStop.notesPt,
             notesEn: locale === "en" ? notes : editStop.notesEn,
+            externalUrl: externalUrl.trim(),
           }),
         });
         if (res.ok) {
@@ -165,6 +167,7 @@ export function AddStopModal({
             priceInfoEn: priceInfo,
             notesPt: notes,
             notesEn: notes,
+            externalUrl: externalUrl.trim(),
             source: "user",
           }),
         });
@@ -406,6 +409,14 @@ export function AddStopModal({
                   {t.indoor}
                 </label>
               </div>
+
+              <input
+                type="url"
+                value={externalUrl}
+                onChange={(e) => setExternalUrl(e.target.value)}
+                placeholder={t.websitePlaceholder}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+              />
 
               <textarea
                 rows={3}

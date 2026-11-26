@@ -520,16 +520,30 @@ export function TripWorkspace({
                 <span>{stop.address}</span>
               </span>
 
-              <a
-                href={navUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
-              >
-                <ExternalLink className="h-3 w-3" />
-                {t.navigateHere}
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                {stop.externalUrl && (
+                  <a
+                    href={stop.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
+                  </a>
+                )}
+                <a
+                  href={navUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  {t.navigateHere}
+                </a>
+              </div>
             </div>
           </div>
         </article>
@@ -634,16 +648,30 @@ export function TripWorkspace({
             <span>{stop.address}</span>
           </span>
 
-          <a
-            href={navUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
-          >
-            <ExternalLink className="h-3 w-3" />
-            {t.navigateHere}
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            {stop.externalUrl && (
+              <a
+                href={stop.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
+              </a>
+            )}
+            <a
+              href={navUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+            >
+              <ExternalLink className="h-3 w-3" />
+              {t.navigateHere}
+            </a>
+          </div>
         </div>
       </article>
     );

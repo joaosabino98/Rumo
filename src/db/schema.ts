@@ -34,6 +34,7 @@ export const stays = sqliteTable("stays", {
   address: text("address").notNull(),
   lat: real("lat").notNull(),
   lng: real("lng").notNull(),
+  externalUrl: text("external_url").notNull().default(""),
   checkInNotePt: text("check_in_note_pt").notNull().default(""),
   checkInNoteEn: text("check_in_note_en").notNull().default(""),
   luggageStrategyNotePt: text("luggage_strategy_note_pt").notNull().default(""),

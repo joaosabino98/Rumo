@@ -65,10 +65,11 @@ export async function seedVienna2026() {
   await db.insert(stays).values({
     id: "stay-viena-favoriten",
     tripId,
-    name: "Apartamento Favoriten (Descanso)",
+    name: "4 Beds and More Vienna Apartments",
     address: "Favoritenstraße 182, Apartment 18, 1100 Wien, Austria",
     lat: 48.1618,
     lng: 16.3828,
+    externalUrl: "https://www.booking.com/hotel/at/4beds-amp-more.pt-pt.html",
     checkInNotePt:
       "Check-in automático (self check-in). Metro U1 Altes Landgut a ~5 min a pé (4 min até Wien Hbf, 9 min até Karlsplatz, 12 min até Stephansplatz, 15 min diretos até Praterstern).",
     checkInNoteEn:
@@ -121,8 +122,8 @@ export async function seedVienna2026() {
       titlePt: "Chegada, Luzes de Natal & Mercados Históricos",
       titleEn: "Arrival, Christmas Lights & Historic Markets",
       themeColorHex: "#B91C3C",
-      summaryPt: "Check-in em Favoriten e primeira noite pela rota das luzes em Innere Stadt.",
-      summaryEn: "Check-in at Favoriten and first evening along the Innere Stadt Christmas lights.",
+      summaryPt: "Check-in no 4 Beds and More Vienna Apartments e primeira noite pela rota das luzes em Innere Stadt.",
+      summaryEn: "Check-in at 4 Beds and More Vienna Apartments and first evening along the Innere Stadt Christmas lights.",
     },
     {
       id: "day-viena-2",
@@ -243,7 +244,7 @@ export async function seedVienna2026() {
       dayId: "day-viena-1",
       clusterId: "cluster-viena-1",
       sortOrder: 1,
-      name: "Chegada VIE → Railjet → Check-in Favoritenstraße 182",
+      name: "Chegada VIE → Railjet → Check-in no 4 Beds and More Vienna Apartments",
       category: "stay",
       address: "Favoritenstraße 182, Apartment 18, 1100 Wien",
       lat: 48.1618,
@@ -259,10 +260,10 @@ export async function seedVienna2026() {
       openingHoursNotePt: "Self check-in flexível",
       openingHoursNoteEn: "Flexible self check-in",
       notesPt:
-        "Railjet até Wien Hbf (15 min) + U1 até Altes Landgut (4 min). Deixar malas no Apt. 18 e vestir camadas térmicas.",
+        "Railjet até Wien Hbf (15 min) + U1 até Altes Landgut (4 min). Deixar malas no Apt. 18 (4 Beds and More Vienna Apartments) e vestir camadas térmicas.",
       notesEn:
-        "Railjet to Wien Hbf (15 min) + U1 to Altes Landgut (4 min). Drop bags at Apt. 18 and put on thermal layers.",
-      externalUrl: "",
+        "Railjet to Wien Hbf (15 min) + U1 to Altes Landgut (4 min). Drop bags at Apt. 18 (4 Beds and More Vienna Apartments) and put on thermal layers.",
+      externalUrl: "https://www.booking.com/hotel/at/4beds-amp-more.pt-pt.html",
       source: "user",
     },
     {
@@ -833,7 +834,7 @@ export async function seedVienna2026() {
       dayId: "day-viena-5",
       clusterId: "cluster-viena-5",
       sortOrder: 1,
-      name: "Saída de Favoritenstraße 182 → Aeroporto de Viena (Terminal 1)",
+      name: "Saída do 4 Beds and More → Aeroporto de Viena (Terminal 1)",
       category: "transit",
       address: "Flughafen Wien, Terminal 1, 1300 Schwechat",
       lat: 48.1197,

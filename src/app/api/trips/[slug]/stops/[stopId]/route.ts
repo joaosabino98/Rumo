@@ -26,6 +26,7 @@ const updateStopSchema = z.object({
   openingHoursNoteEn: z.string().optional(),
   notesPt: z.string().optional(),
   notesEn: z.string().optional(),
+  externalUrl: z.string().optional(),
 });
 
 export async function PATCH(

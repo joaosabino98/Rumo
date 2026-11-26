@@ -119,11 +119,32 @@ export function TripMap({
         "width:32px;height:32px;border-radius:10px;background:#101826;color:#FAF8F5;border:2px solid #FAF8F5;box-shadow:0 4px 14px rgba(16,24,38,0.34);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;cursor:pointer;";
       el.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
 
+      const escapeHtml = (str: string) =>
+        str
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      const safeStayUrl =
+        stay.externalUrl && /^https?:\/\//i.test(stay.externalUrl)
+          ? escapeHtml(stay.externalUrl)
+          : "";
+
       const popup = new maplibregl.Popup({
         offset: 18,
         closeButton: false,
       }).setHTML(
-        `<div style="font-size:12px;line-height:1.4"><strong style="color:#141B26">${stay.name}</strong><div style="color:#525D6E;margin-top:2px">${stay.address}</div></div>`
+        `<div style="font-size:12px;line-height:1.4"><strong style="color:#141B26">${escapeHtml(
+          stay.name
+        )}</strong><div style="color:#525D6E;margin-top:2px">${escapeHtml(
+          stay.address
+        )}</div>${
+          safeStayUrl
+            ? `<div style="margin-top:6px"><a href="${safeStayUrl}" target="_blank" rel="noopener noreferrer" style="color:#8E1B2E;font-weight:600;text-decoration:underline">${escapeHtml(
+                t.stayWebsite
+              )}</a></div>`
+            : ""
+        }</div>`
       );
 
       const marker = new maplibregl.Marker({ element: el })
@@ -253,6 +274,7 @@ export function TripMap({
     selectedStopId,
     mapReady,
     onSelectStop,
+    t.stayWebsite,
   ]);
 
   useEffect(() => {
@@ -367,7 +389,20 @@ export function TripMap({
                   {focusedStop.address}
                 </p>
               )}
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {focusedStop.externalUrl && (
+                  <a
+                    href={focusedStop.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {focusedStop.category === "stay"
+                      ? t.stayWebsite
+                      : t.placeWebsite}
+                  </a>
+                )}
                 <a
                   href={buildNavigateUrl(
                     mapProvider,

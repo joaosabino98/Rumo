@@ -22,6 +22,7 @@ const createTripSchema = z.object({
   organizerPin: z.string().min(4).max(8).optional(),
   stayName: z.string().optional(),
   stayAddress: z.string().optional(),
+  stayUrl: z.string().optional(),
   stayLat: z.number().optional(),
   stayLng: z.number().optional(),
 });
@@ -91,6 +92,7 @@ export async function POST(req: Request) {
       tripId: id,
       name: data.stayName,
       address: data.stayAddress,
+      externalUrl: data.stayUrl ?? "",
       lat: data.stayLat ?? data.centerLat,
       lng: data.stayLng ?? data.centerLng,
       startDate: data.startDate,

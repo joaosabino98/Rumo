@@ -239,6 +239,8 @@ export function getSuggestionMedia(placeName: string): EditorialMedia {
 }
 
 const EN_VENUE_TITLES: Record<string, string> = {
+  "Chegada VIE → Railjet → Check-in no 4 Beds and More Vienna Apartments":
+    "Arrival at VIE → Railjet → Check-in at 4 Beds and More Vienna Apartments",
   "Chegada VIE → Railjet → Check-in Favoritenstraße 182":
     "Arrival at VIE → Railjet → Check-in at Favoritenstraße 182",
   "Stephansplatz: Mercado de Natal & Rota das Luzes":
@@ -262,9 +264,11 @@ const EN_VENUE_TITLES: Record<string, string> = {
     "LEPORELLO Bookshop, Stephansdom & Greek Orthodox Church",
   "Palácio Belvedere (Upper Belvedere) & Mercado de Natal":
     "Upper Belvedere Palace & Christmas Market",
+  "Saída do 4 Beds and More → Aeroporto de Viena (Terminal 1)":
+    "Departure from 4 Beds and More → Vienna Airport (Terminal 1)",
   "Saída de Favoritenstraße 182 → Aeroporto de Viena (Terminal 1)":
     "Departure from Favoritenstraße 182 → Vienna Airport (Terminal 1)",
-  "Apartamento Favoriten (Descanso)": "Favoriten Apartment (Basecamp)",
+  "4 Beds and More Vienna Apartments": "4 Beds and More Vienna Apartments",
 };
 
 export function localizeVenueName(name: string, locale: Locale): string {

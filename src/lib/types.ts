@@ -23,6 +23,7 @@ export interface StayRow {
   address: string;
   lat: number;
   lng: number;
+  externalUrl: string;
   checkInNotePt: string;
   checkInNoteEn: string;
   luggageStrategyNotePt: string;

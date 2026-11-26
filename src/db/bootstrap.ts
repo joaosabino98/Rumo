@@ -31,6 +31,7 @@ export function ensureSchema() {
       address TEXT NOT NULL,
       lat REAL NOT NULL,
       lng REAL NOT NULL,
+      external_url TEXT NOT NULL DEFAULT '',
       check_in_note_pt TEXT NOT NULL DEFAULT '',
       check_in_note_en TEXT NOT NULL DEFAULT '',
       luggage_strategy_note_pt TEXT NOT NULL DEFAULT '',
@@ -190,5 +191,15 @@ export function ensureSchema() {
       fetched_at TEXT NOT NULL
     );
   `);
+
+  const stayColumns = sqlite
+    .prepare("PRAGMA table_info(stays)")
+    .all() as { name: string }[];
+  if (!stayColumns.some((col) => col.name === "external_url")) {
+    sqlite.exec(
+      "ALTER TABLE stays ADD COLUMN external_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
   initialized = true;
 }

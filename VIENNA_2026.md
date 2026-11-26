@@ -11,8 +11,9 @@ Este ficheiro contém todos os dados reais, coordenadas aproximadas, logística 
 - **Viajantes:** `9` pessoas
 - **Datas:** `2026-11-28` a `2026-12-02`
 - **Alojamento (`Stay`):**
-  - **Nome:** Apartamento Favoriten (Descanso)
+  - **Nome:** 4 Beds and More Vienna Apartments
   - **Morada:** `Favoritenstraße 182, Apartment 18, 1100 Wien, Austria`
+  - **Site / Reserva:** https://www.booking.com/hotel/at/4beds-amp-more.pt-pt.html
   - **Coordenadas aprox.:** `48.1618, 16.3828`
   - **Check-in:** Automático (*self check-in*)
   - **Estação de Metro mais próxima:** **U1 Altes Landgut** (~5 min a pé; apenas 3 paragens / 4 min até *Wien Hauptbahnhof*, 9 min até *Karlsplatz*, 12 min até *Stephansplatz* e 15 min diretos até *Praterstern*).
@@ -81,8 +82,8 @@ Este ficheiro contém todos os dados reais, coordenadas aproximadas, logística 
 ### Dia 1 — Sábado, 28 Nov (`#E11D48` Signal Crimson)
 **Título:** Chegada, Luzes de Natal & Mercados Históricos (`Cluster 1: Innere Stadt`)
 
-1. **`15:15 – 16:45` | Chegada VIE → Railjet → Check-in em Favoritenstraße 182** (`isLocked: true`, `transit`/`stay`, `48.1618, 16.3828`)
-   - Railjet até Wien Hbf (15 min) + U1 até Altes Landgut (4 min). Deixar malas no Apt. 18 e vestir camadas térmicas.
+1. **`15:15 – 16:45` | Chegada VIE → Railjet → Check-in no 4 Beds and More Vienna Apartments** (`isLocked: true`, `transit`/`stay`, `48.1618, 16.3828`)
+   - Railjet até Wien Hbf (15 min) + U1 até Altes Landgut (4 min). Deixar malas no Apt. 18 (`Favoritenstraße 182`) e vestir camadas térmicas.
 2. **`17:15 – 18:30` | Stephansplatz: Mercado de Natal & Rota das Luzes** (`market`, `free`, `48.2085, 16.3731`)
    - U1 direto (12 min). Mercado aberto até às `21:00`. Início da rota das luzes (*Graben* → *Kohlmarkt*).
 3. **`18:30 – 19:00` | Café Demel (Kaiserschmarrn)** (`food`, `on_site`, `48.2086, 16.3672`)
