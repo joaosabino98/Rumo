@@ -124,7 +124,9 @@ const STOP_ID_MEDIA: Record<string, EditorialMedia> = {
   "stop-d1-5": VIENNA_GALLERY.freyungMarket,
 
   "stop-d2-1": VIENNA_GALLERY.schoenbrunnAdvent,
+  "stop-d2-1a": VIENNA_GALLERY.hofburgWinter,
   "stop-d2-2": VIENNA_GALLERY.vytopnaTrain,
+  "stop-d2-3a": VIENNA_GALLERY.nhmHall,
 
   "stop-d3-2": VIENNA_GALLERY.nhmHall,
   "stop-d3-3": VIENNA_GALLERY.spittelbergTwilight,
@@ -133,6 +135,7 @@ const STOP_ID_MEDIA: Record<string, EditorialMedia> = {
 
   "stop-d4-1": VIENNA_GALLERY.prunksaalLibrary,
   "stop-d4-2": VIENNA_GALLERY.hofburgWinter,
+  "stop-d4-2b": VIENNA_GALLERY.demelKaiserschmarrn,
   "stop-d4-5": VIENNA_GALLERY.belvedereTwilight,
 
   "stop-d5-1": VIENNA_GALLERY.railjetWinter,
@@ -144,7 +147,9 @@ const STOP_ID_MEDIA: Record<string, EditorialMedia> = {
  * so two stops on the same day never show duplicate wallpaper.
  * For newly added user/AI stops, matches intelligently by name or category.
  */
-export function getStopEditorialMedia(stop: StopRow): EditorialMedia | null {
+export function getStopEditorialMedia(
+  stop: Pick<StopRow, "id" | "name" | "address" | "category">
+): EditorialMedia | null {
   if (stop.id in STOP_ID_MEDIA) {
     return STOP_ID_MEDIA[stop.id];
   }
@@ -247,6 +252,18 @@ const EN_VENUE_TITLES: Record<string, string> = {
     "Stephansplatz: Christmas Market & Lights Walk",
   "Palácio de Schönbrunn & Mercado de Natal":
     "Schönbrunn Palace & Courtyard Christmas Market",
+  "Palácio de Schönbrunn (Apartamentos Imperiais)":
+    "Schönbrunn Palace (Imperial State Apartments)",
+  "Kaiserliche Wagenburg (Museu Imperial das Carruagens)":
+    "Imperial Carriage Museum (Kaiserliche Wagenburg)",
+  "Mercado de Natal e Jardins de Schönbrunn":
+    "Schönbrunn Courtyard Christmas Market & Gardens",
+  "Kunsthistorisches Museum (KHM)":
+    "Kunsthistorisches Museum (Museum of Fine Arts)",
+  "Wagnerei und Kutschenbau Florian Staudner":
+    "Florian Staudner Master Carriage Workshop & Museum",
+  "Cafés Históricos & Passagens Imperiais (DECENTRAL / Ferstel Passage)":
+    "Historic Viennese Cafés & Ferstel Passage",
   "Riesenradplatz (Prater): Desfile Krampus & Wintermarkt":
     "Riesenradplatz (Prater): Krampus Run & Wintermarkt",
   "Siren Games (Dice Shopping) & Mercado de Spittelberg":

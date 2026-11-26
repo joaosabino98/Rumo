@@ -321,29 +321,9 @@ export function DiscoverAiPanel({
                 const bestDay = days.find((d) => d.id === c.bestFit.dayId);
                 const previewMedia = getStopEditorialMedia({
                   id: "candidate",
-                  tripId,
-                  dayId: c.bestFit.dayId,
-                  clusterId: null,
-                  sortOrder: 0,
                   name: c.name,
                   category: c.category,
                   address: c.address,
-                  lat: c.lat,
-                  lng: c.lng,
-                  plannedStart: "",
-                  plannedEnd: "",
-                  durationMinutes: c.estimatedDurationMinutes,
-                  isLocked: false,
-                  isIndoor: c.isIndoor,
-                  bookingStatus: "on_site",
-                  priceInfoPt: "",
-                  priceInfoEn: "",
-                  openingHoursNotePt: "",
-                  openingHoursNoteEn: "",
-                  notesPt: "",
-                  notesEn: "",
-                  externalUrl: "",
-                  source: "ai_recommended",
                 });
 
                 return (

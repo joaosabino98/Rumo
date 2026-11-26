@@ -83,9 +83,29 @@ const KNOWN_VIENNA_TRANSIT_HINTS: Record<string, { pt: string; en: string }> = {
     pt: "Metro U4 direto até Kettenbrückengasse (~10 min)",
     en: "Direct U4 metro to Kettenbrückengasse (~10 min)",
   },
+  "stop-d2-1a->stop-d2-2": {
+    pt: "Metro U4 direto (Hietzing / Schönbrunn → Kettenbrückengasse, ~10 min)",
+    en: "Direct U4 metro (Hietzing / Schönbrunn → Kettenbrückengasse, ~10 min)",
+  },
+  "stop-d2-1b->stop-d2-2": {
+    pt: "Metro U4 direto (Schönbrunn → Kettenbrückengasse, ~10 min)",
+    en: "Direct U4 metro (Schönbrunn → Kettenbrückengasse, ~10 min)",
+  },
   "stop-d2-3->stop-d2-4": {
     pt: "Metro U1 direto (Karlsplatz → Praterstern, ~8 min)",
     en: "Direct U1 metro (Karlsplatz → Praterstern, ~8 min)",
+  },
+  "stop-d2-3a->stop-d2-4": {
+    pt: "Metro U2/U1 até Praterstern (~14 min)",
+    en: "U2/U1 metro to Praterstern (~14 min)",
+  },
+  "stay->stop-d3-1a": {
+    pt: "Metro U1 direção Oberlaa (2 paragens, ~6 min)",
+    en: "U1 metro toward Oberlaa (2 stops, ~6 min)",
+  },
+  "stop-d3-1a->stop-d3-2": {
+    pt: "Metro U1 direto desde Oberlaa até Karlsplatz / Museumsquartier (~22 min)",
+    en: "Direct U1 metro from Oberlaa to Karlsplatz / Museumsquartier (~22 min)",
   },
   "stay->stop-d3-1": {
     pt: "Metro U1 até Stephansplatz + U3 até Volkstheater (~20 min)",

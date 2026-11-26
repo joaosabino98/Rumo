@@ -36,6 +36,8 @@ const singleStopSchema = z.object({
   bookingStatus: z
     .enum(["required_online", "recommended_online", "on_site", "free"])
     .default("free"),
+  optionKey: z.string().nullable().optional(),
+  estimatedCostEur: z.number().min(0).max(2000).default(0),
   priceInfoPt: z.string().default(""),
   priceInfoEn: z.string().default(""),
   openingHoursNotePt: z.string().default(""),
@@ -100,6 +102,8 @@ export async function POST(
         isLocked: false,
         isIndoor: true,
         bookingStatus: "on_site",
+        optionKey: null,
+        estimatedCostEur: 0,
         priceInfoPt: "",
         priceInfoEn: "",
         openingHoursNotePt: "",
@@ -150,6 +154,8 @@ export async function POST(
     isLocked: data.isLocked,
     isIndoor: data.isIndoor,
     bookingStatus: data.bookingStatus,
+    optionKey: data.optionKey || null,
+    estimatedCostEur: data.estimatedCostEur,
     priceInfoPt: data.priceInfoPt,
     priceInfoEn: data.priceInfoEn || data.priceInfoPt,
     openingHoursNotePt: data.openingHoursNotePt,

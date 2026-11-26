@@ -20,6 +20,8 @@ const updateStopSchema = z.object({
   isLocked: z.boolean().optional(),
   isIndoor: z.boolean().optional(),
   bookingStatus: z.string().optional(),
+  optionKey: z.string().nullable().optional(),
+  estimatedCostEur: z.number().min(0).max(2000).optional(),
   priceInfoPt: z.string().optional(),
   priceInfoEn: z.string().optional(),
   openingHoursNotePt: z.string().optional(),

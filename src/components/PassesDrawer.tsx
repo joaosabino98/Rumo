@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
+  GitFork,
   Home,
   MapPin,
   MinusCircle,
@@ -13,16 +14,25 @@ import {
   Sparkles,
 } from "lucide-react";
 import type {
+  ItineraryOptionRow,
   PassRecommendationRow,
   StayRow,
+  StopRow,
   TransportLegRow,
 } from "@/lib/types";
+import {
+  computeTripOptionRawCost,
+  formatEur,
+  getOptionMeta,
+} from "@/lib/costs";
 import { pickLocale, type Dict, type Locale } from "@/lib/i18n";
 import { VIENNA_GALLERY, localizeVenueName } from "@/lib/media";
 
 interface PassesDrawerProps {
   slug: string;
   passes: PassRecommendationRow[];
+  itineraryOptions: ItineraryOptionRow[];
+  stops: StopRow[];
   stays: StayRow[];
   transportLegs: TransportLegRow[];
   isOrganizer: boolean;
@@ -34,6 +44,8 @@ interface PassesDrawerProps {
 export function PassesDrawer({
   slug,
   passes,
+  itineraryOptions,
+  stops,
   stays,
   transportLegs,
   isOrganizer,
@@ -44,6 +56,14 @@ export function PassesDrawer({
   const [rawBooking, setRawBooking] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseMessage, setParseMessage] = useState<string | null>(null);
+
+  const hasParallelOptions = stops.some(
+    (s) => s.dayId && (s.optionKey === "a" || s.optionKey === "b")
+  );
+  const optA = getOptionMeta(itineraryOptions, "a", locale);
+  const optB = getOptionMeta(itineraryOptions, "b", locale);
+  const rawCostA = computeTripOptionRawCost(stops, "a");
+  const rawCostB = computeTripOptionRawCost(stops, "b");
 
   async function handleParseLogistics(e: React.FormEvent) {
     e.preventDefault();
@@ -104,13 +124,13 @@ export function PassesDrawer({
           </p>
           <h2 className="mt-2 font-display text-3xl font-medium text-white sm:text-4xl">
             {locale === "pt-PT"
-              ? "Voos, estadia em Favoriten e passes urbanos"
-              : "Flights, Favoriten stay & city passes"}
+              ? "Voos, estadia em Favoriten e passes por perfil"
+              : "Flights, Favoriten stay & passes by route style"}
           </h2>
           <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
-              ? "Com a linha principal da S-Bahn encerrada, toda a ligação entre o aeroporto, o apartamento e o centro histórico faz-se de forma direta pelo ÖBB Railjet e pela linha vermelha U1."
-              : "With Vienna's main S-Bahn trunk closed, every connection between the airport, the apartment, and the historic center runs smoothly via the ÖBB Railjet and the red U1 metro."}
+              ? "Com a linha principal da S-Bahn encerrada, toda a ligação entre o aeroporto, o 4 Beds and More Vienna Apartments e o centro faz-se pelo ÖBB Railjet e pela linha vermelha U1."
+              : "With Vienna's main S-Bahn trunk closed, every connection between the airport, 4 Beds and More Vienna Apartments, and the center runs via the ÖBB Railjet and the red U1 metro."}
           </p>
         </div>
       </section>
@@ -235,6 +255,109 @@ export function PassesDrawer({
         </div>
       </section>
 
+      {/* Route Options Cost Summary */}
+      {hasParallelOptions && (
+        <section className="space-y-5">
+          <div className="max-w-2xl">
+            <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
+              {locale === "pt-PT"
+                ? "Orçamento total por estilo de percurso"
+                : "Total budget by route style"}
+            </h3>
+            <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
+              {locale === "pt-PT"
+                ? "Soma de todas as entradas obrigatórias, ligações de aeroporto e passes urbanos por adulto (excluindo refeições livres)."
+                : "Sum of mandatory admissions, airport transfers, and city transit passes per adult (excluding free-choice meals)."}
+            </p>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            {(
+              [
+                { key: "a" as const, meta: optA, rawCost: rawCostA, accent: "#8E1B2E" },
+                { key: "b" as const, meta: optB, rawCost: rawCostB, accent: "#156F52" },
+              ]
+            ).map(({ key, meta, rawCost, accent }) => {
+              const row = meta.row;
+              const passTotal = row?.passAdjustedTotalEur;
+              const savingsNote = row
+                ? pickLocale(locale, row.passSavingsNotePt, row.passSavingsNoteEn)
+                : "";
+
+              return (
+                <div
+                  key={key}
+                  className="flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                          style={{
+                            backgroundColor: `${accent}16`,
+                            color: accent,
+                          }}
+                        >
+                          <GitFork className="h-3 w-3" />
+                          {meta.label}
+                        </span>
+                        {meta.tagline && (
+                          <p className="mt-2.5 max-w-[50ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+                            {meta.tagline}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-right">
+                        <div className="font-display text-2xl font-medium tabular-nums text-[var(--ink-primary)]">
+                          {formatEur(passTotal ?? rawCost, locale)}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-secondary)]">
+                          {passTotal
+                            ? t.withRecommendedPasses
+                            : t.rawTicketsTotal}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 space-y-1.5 border-t border-[var(--border-hairline)] pt-3.5 text-xs">
+                    <div className="flex items-center justify-between tabular-nums text-[var(--ink-secondary)]">
+                      <span>
+                        {locale === "pt-PT"
+                          ? "Soma das paragens nos 5 dias (sem passe urbano)"
+                          : "5-day stop admissions & airport links (before pass)"}
+                      </span>
+                      <span className="font-semibold text-[var(--ink-primary)]">
+                        {formatEur(rawCost, locale)}
+                      </span>
+                    </div>
+                    {row?.recommendedPassName && (
+                      <div className="flex items-center justify-between text-[var(--ink-secondary)]">
+                        <span>
+                          {locale === "pt-PT"
+                            ? "Combinação recomendada"
+                            : "Recommended pass pairing"}
+                        </span>
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {row.recommendedPassName}
+                        </span>
+                      </div>
+                    )}
+                    {savingsNote && (
+                      <p className="pt-1 font-medium leading-relaxed text-[#156F52]">
+                        {savingsNote}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Passes Comparison */}
       <section>
         <div className="max-w-2xl">
@@ -243,8 +366,8 @@ export function PassesDrawer({
           </h3>
           <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
             {locale === "pt-PT"
-              ? "Cálculo real comparando transportes públicos em Viena e entradas nos museus do roteiro."
-              : "Real cost breakdown comparing Vienna public transit and museum admissions on this itinerary."}
+              ? "Cálculo real comparando transportes públicos em Viena e entradas nos museus de cada opção."
+              : "Real cost breakdown comparing Vienna public transit and museum admissions across both route options."}
           </p>
         </div>
 
@@ -271,6 +394,13 @@ export function PassesDrawer({
                 };
             const Icon = badge.Icon;
 
+            const targetLabel =
+              pass.targetOptionKey === "a"
+                ? optA.label
+                : pass.targetOptionKey === "b"
+                ? optB.label
+                : t.wholeGroup;
+
             return (
               <div
                 key={pass.id}
@@ -283,18 +413,23 @@ export function PassesDrawer({
                 <div>
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {badge.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.cls}`}
+                        >
+                          <Icon className="h-3.5 w-3.5" />
+                          {badge.label}
+                        </span>
+                        <span className="rounded-full bg-[var(--bg-stone)] px-2.5 py-0.5 text-xs font-medium text-[var(--ink-secondary)]">
+                          {targetLabel}
+                        </span>
+                      </div>
                       <h4 className="mt-2 font-display text-xl font-medium text-[var(--ink-primary)]">
                         {pass.name}
                       </h4>
                     </div>
                     <div className="shrink-0 text-right font-display text-2xl font-medium tabular-nums text-[var(--ink-primary)]">
-                      {pass.priceEur.toFixed(2).replace(".", ",")} €
+                      {formatEur(pass.priceEur, locale)}
                     </div>
                   </div>
 

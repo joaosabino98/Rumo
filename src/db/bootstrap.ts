@@ -78,6 +78,21 @@ export function ensureSchema() {
       centroid_lng REAL NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS itinerary_options (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      key TEXT NOT NULL,
+      label_pt TEXT NOT NULL,
+      label_en TEXT NOT NULL,
+      tagline_pt TEXT NOT NULL DEFAULT '',
+      tagline_en TEXT NOT NULL DEFAULT '',
+      recommended_pass_name TEXT NOT NULL DEFAULT '',
+      pass_adjusted_total_eur REAL,
+      pass_savings_note_pt TEXT NOT NULL DEFAULT '',
+      pass_savings_note_en TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS stops (
       id TEXT PRIMARY KEY,
       trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
@@ -95,6 +110,8 @@ export function ensureSchema() {
       is_locked INTEGER NOT NULL DEFAULT 0,
       is_indoor INTEGER NOT NULL DEFAULT 1,
       booking_status TEXT NOT NULL DEFAULT 'free',
+      option_key TEXT,
+      estimated_cost_eur REAL NOT NULL DEFAULT 0,
       price_info_pt TEXT NOT NULL DEFAULT '',
       price_info_en TEXT NOT NULL DEFAULT '',
       opening_hours_note_pt TEXT NOT NULL DEFAULT '',
@@ -111,6 +128,7 @@ export function ensureSchema() {
       name TEXT NOT NULL,
       price_eur REAL NOT NULL,
       verdict TEXT NOT NULL,
+      target_option_key TEXT,
       coverage_summary_pt TEXT NOT NULL,
       coverage_summary_en TEXT NOT NULL,
       math_breakdown_pt TEXT NOT NULL,
@@ -198,6 +216,27 @@ export function ensureSchema() {
   if (!stayColumns.some((col) => col.name === "external_url")) {
     sqlite.exec(
       "ALTER TABLE stays ADD COLUMN external_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
+  const stopColumns = sqlite
+    .prepare("PRAGMA table_info(stops)")
+    .all() as { name: string }[];
+  if (!stopColumns.some((col) => col.name === "option_key")) {
+    sqlite.exec("ALTER TABLE stops ADD COLUMN option_key TEXT");
+  }
+  if (!stopColumns.some((col) => col.name === "estimated_cost_eur")) {
+    sqlite.exec(
+      "ALTER TABLE stops ADD COLUMN estimated_cost_eur REAL NOT NULL DEFAULT 0"
+    );
+  }
+
+  const passColumns = sqlite
+    .prepare("PRAGMA table_info(pass_recommendations)")
+    .all() as { name: string }[];
+  if (!passColumns.some((col) => col.name === "target_option_key")) {
+    sqlite.exec(
+      "ALTER TABLE pass_recommendations ADD COLUMN target_option_key TEXT"
     );
   }
 

@@ -4,10 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ExternalLink, Home, MapPin, Minimize2, X } from "lucide-react";
-import type { DayRow, StayRow, StopRow } from "@/lib/types";
+import type { DayRow, ItineraryOptionRow, StayRow, StopRow } from "@/lib/types";
+import {
+  filterStopsForOption,
+  formatEur,
+  getOptionMeta,
+  type OptionFilter,
+} from "@/lib/costs";
+import { buildNavigateUrl, type MapProvider } from "@/lib/maps";
 import type { Dict, Locale } from "@/lib/i18n";
 import { getStopEditorialMedia } from "@/lib/media";
-import { buildNavigateUrl, type MapProvider } from "@/lib/maps";
 
 interface TripMapProps {
   centerLat: number;
@@ -16,6 +22,8 @@ interface TripMapProps {
   days: DayRow[];
   visibleStops: StopRow[];
   selectedDayId: string | "all";
+  activeOption?: OptionFilter;
+  itineraryOptions?: ItineraryOptionRow[];
   hoveredStopId: string | null;
   selectedStopId: string | null;
   onSelectStop: (stopId: string | null) => void;
@@ -26,7 +34,8 @@ interface TripMapProps {
   t: Dict;
 }
 
-const OPENFREEMAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
+const OPENFREEMAP_POSITRON =
+  "https://tiles.openfreemap.org/styles/positron";
 
 export function TripMap({
   centerLat,
@@ -35,6 +44,8 @@ export function TripMap({
   days,
   visibleStops,
   selectedDayId,
+  activeOption = "compare",
+  itineraryOptions = [],
   hoveredStopId,
   selectedStopId,
   onSelectStop,
@@ -51,6 +62,8 @@ export function TripMap({
   const [mapError, setMapError] = useState(false);
 
   const dayColorMap = new Map(days.map((d) => [d.id, d.themeColorHex]));
+  const optA = getOptionMeta(itineraryOptions, "a", locale);
+  const optB = getOptionMeta(itineraryOptions, "b", locale);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -58,9 +71,9 @@ export function TripMap({
     try {
       const map = new maplibregl.Map({
         container: containerRef.current,
-        style: OPENFREEMAP_STYLE,
+        style: OPENFREEMAP_POSITRON,
         center: [centerLng, centerLat],
-        zoom: 12.4,
+        zoom: 12.6,
         attributionControl: false,
       });
 
@@ -78,7 +91,7 @@ export function TripMap({
       });
 
       map.on("error", () => {
-        // Keep map interactive even if offline tiles fail
+        if (!navigator.onLine) setMapError(true);
       });
 
       mapRef.current = map;
@@ -91,7 +104,6 @@ export function TripMap({
       markersRef.current = [];
       mapRef.current?.remove();
       mapRef.current = null;
-      setMapReady(false);
     };
   }, [centerLat, centerLng]);
 
@@ -160,26 +172,41 @@ export function TripMap({
 
     for (const stop of visibleStops) {
       const color = (stop.dayId && dayColorMap.get(stop.dayId)) || "#525D6E";
-      const key = stop.dayId || "pool";
+      const trackSuffix =
+        activeOption === "compare" && stop.optionKey
+          ? stop.optionKey.toUpperCase()
+          : "";
+      const key = `${stop.dayId || "pool"}:${trackSuffix || "shared"}`;
       const num = (dayCounters.get(key) ?? 0) + 1;
       dayCounters.set(key, num);
 
       const isActive =
         stop.id === hoveredStopId || stop.id === selectedStopId;
 
+      const labelText = stop.dayId
+        ? trackSuffix
+          ? `${stop.sortOrder}${trackSuffix}`
+          : String(activeOption === "compare" ? stop.sortOrder : num)
+        : "•";
+
+      const isWide = labelText.length > 2;
       const el = document.createElement("button");
       el.type = "button";
-      el.setAttribute("aria-label", `${num}. ${stop.name}`);
-      el.style.cssText = `width:${isActive ? 34 : 28}px;height:${
+      el.setAttribute("aria-label", `${labelText}. ${stop.name}`);
+      el.style.cssText = `min-width:${isActive ? 34 : 28}px;height:${
         isActive ? 34 : 28
-      }px;border-radius:9999px;background:${color};color:#FFFFFF;border:${
-        isActive ? "3px solid #101826" : "2px solid #FAF8F5"
+      }px;padding:0 ${isWide ? 6 : 0}px;border-radius:9999px;background:${color};color:#FFFFFF;border:${
+        isActive
+          ? "3px solid #101826"
+          : stop.optionKey === "b" && activeOption === "compare"
+          ? "2px dashed #FAF8F5"
+          : "2px solid #FAF8F5"
       };box-shadow:0 4px 12px rgba(16,24,38,0.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${
-        isActive ? 13 : 11
+        isActive ? 12 : 10.5
       }px;font-variant-numeric:tabular-nums;cursor:pointer;transition:transform 150ms ease;z-index:${
         isActive ? 25 : 10
       };`;
-      el.textContent = stop.dayId ? String(num) : "•";
+      el.textContent = labelText;
 
       el.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -203,25 +230,39 @@ export function TripMap({
 
       for (const dId of dayIdsToDraw) {
         const dStops = visibleStops.filter((s) => s.dayId === dId);
-        if (dStops.length < 2 && !stay) continue;
-        const coords: [number, number][] = [];
-        if (stay && selectedDayId !== "all") {
-          coords.push([stay.lng, stay.lat]);
-        }
-        for (const s of dStops) {
-          coords.push([s.lng, s.lat]);
-        }
-        if (coords.length >= 2) {
-          features.push({
-            type: "Feature",
-            properties: {
-              color: dayColorMap.get(dId) || "#141B26",
-            },
-            geometry: {
-              type: "LineString",
-              coordinates: coords,
-            },
-          });
+        if (dStops.length === 0) continue;
+
+        const hasBranches =
+          activeOption === "compare" &&
+          dStops.some((s) => s.optionKey === "a" || s.optionKey === "b");
+
+        const tracksToDraw = hasBranches
+          ? [
+              filterStopsForOption(dStops, "a"),
+              filterStopsForOption(dStops, "b"),
+            ]
+          : [dStops];
+
+        for (const trackStops of tracksToDraw) {
+          const coords: [number, number][] = [];
+          if (stay && selectedDayId !== "all") {
+            coords.push([stay.lng, stay.lat]);
+          }
+          for (const s of trackStops) {
+            coords.push([s.lng, s.lat]);
+          }
+          if (coords.length >= 2) {
+            features.push({
+              type: "Feature",
+              properties: {
+                color: dayColorMap.get(dId) || "#141B26",
+              },
+              geometry: {
+                type: "LineString",
+                coordinates: coords,
+              },
+            });
+          }
         }
       }
 
@@ -251,7 +292,7 @@ export function TripMap({
           paint: {
             "line-color": ["get", "color"],
             "line-width": 3,
-            "line-opacity": 0.78,
+            "line-opacity": 0.75,
             "line-dasharray": [2, 1.5],
           },
         });
@@ -270,6 +311,7 @@ export function TripMap({
     days,
     visibleStops,
     selectedDayId,
+    activeOption,
     hoveredStopId,
     selectedStopId,
     mapReady,
@@ -363,12 +405,28 @@ export function TripMap({
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  {focusedStop.plannedStart && (
-                    <span className="text-[11px] font-semibold tabular-nums text-[var(--accent-garnet)]">
-                      {focusedStop.plannedStart}
-                      {focusedStop.plannedEnd ? ` – ${focusedStop.plannedEnd}` : ""}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {focusedStop.plannedStart && (
+                      <span className="text-[11px] font-semibold tabular-nums text-[var(--accent-garnet)]">
+                        {focusedStop.plannedStart}
+                        {focusedStop.plannedEnd
+                          ? ` – ${focusedStop.plannedEnd}`
+                          : ""}
+                      </span>
+                    )}
+                    {focusedStop.optionKey && (
+                      <span className="rounded-full bg-[var(--bg-stone)] px-2 py-0.2 text-[10px] font-semibold text-[var(--ink-primary)]">
+                        {focusedStop.optionKey === "a"
+                          ? optA.label
+                          : optB.label}
+                      </span>
+                    )}
+                    {focusedStop.estimatedCostEur > 0 && (
+                      <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                        · {formatEur(focusedStop.estimatedCostEur, locale)}
+                      </span>
+                    )}
+                  </div>
                   <h4 className="line-clamp-1 font-display text-base font-medium text-[var(--ink-primary)]">
                     {focusedStop.name}
                   </h4>

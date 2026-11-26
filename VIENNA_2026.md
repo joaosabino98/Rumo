@@ -52,7 +52,8 @@ Este ficheiro contém todos os dados reais, coordenadas aproximadas, logística 
 1. **Corte da S-Bahn (*Stammstrecke* Set 2026 – Out 2027):** Linha principal da S-Bahn encerrada entre *Wien Hauptbahnhof* e *Wien Praterstern*. Não usar S7 nem comboio CAT (substituído por autocarro); usar sempre **ÖBB Railjet + Metro U1**.
 2. **Descontinuação dos Passes 48h/72h da Wiener Linien:** A opção correta para 4 noites é o passe digital **`7 Tage WIEN` (25,20 €)** na app *WienMobil* (ou o *Vienna City Card 7 dias* por 39,00 €).
 3. **Locais da Lista Original com Restrições / Encerrados:**
-   - **Wien Museum Hermesvilla:** Encerrada para pausa de inverno de 1 de outubro a 30 de abril (*excluída do roteiro ativo*).
+   - **Wien Museum Hermesvilla & Kutschenmuseum Laa (`Laa an der Thaya`):** Encerrados para pausa de inverno de novembro a março (*excluídos dos dias ativos; Laa fica também a ~1h25 de comboio para cada lado*).
+   - **Gartenpalais Liechtenstein (`Fürstengasse 1`):** Sem horário diário de entrada livre no interior (apenas visitas guiadas públicas em sextas-feiras selecionadas às 14:00 por 25 €, ou grupo privado); jardim exterior gratuito mantido nos *Locais opcionais*.
    - **Ährnst - Backwaren e.U. (`Burggasse 57`):** Só abre qui–sáb das `09:00` às `12:00` — incompatível com chegada sábado às 15:15 e partida quarta às 07:40 (*alternativas sugeridas: Parémi, Crème de la Crème, Joseph Brot*).
    - **Café Central (`Herrengasse 14`):** Em obras de renovação em 2026; visitar o pop-up oficial **DECENTRAL** no *Palais Harrach* (`Freyung 3/1`, a 150 m) ou reservar *Café Landtmann* / *Café Sperl*.
    - **Liliputbahn im Prater:** Fora da época regular (encerra a 1 de novembro; no inverno só opera pontualmente se o tempo permitir).
@@ -64,16 +65,15 @@ Este ficheiro contém todos os dados reais, coordenadas aproximadas, logística 
 
 ---
 
-## 4. Análise de Passes (`pass_recommendations`)
+## 4. Opções de Roteiro & Análise de Passes (`itinerary_options` & `pass_recommendations`)
 
-1. **`7 Tage WIEN` (Digital na app WienMobil) — `25,20 €`** (`recommended` se saltarem 2+ museus ou para estudantes / menores de 19 anos)
-   - Transportes públicos ilimitados na zona central (*Kernzone 100*) durante 7 dias. Menores de 19 anos entram grátis no *NHM*, *Prunksaal* e *KHM*.
-2. **`Vienna City Card` (7 Dias) — `39,00 €`** (`conditional` — compensa se visitarem todos os museus pagos + Klanglicht)
-   - Inclui 7 dias de transportes + descontos: NHM (-4,00 €), Upper Belvedere (-2,00 € a -2,50 €), KLANGLICHT im Park (-2,25 € com código `SOL15`), Cripta Imperial (-2,00 €), Prunksaal (-1,50 €), Hofburg/Schönbrunn (-2,00 € a -5,00 €, ou Sisi Pass a 56,50 €). Poupança acumulada: **~14 € a 17 €** para um custo adicional de **13,80 €** face ao `7 Tage WIEN`.
-3. **`Sisi Pass` — `56,50 €` com Vienna City Card (`69,00 €` normal)** (`conditional`)
-   - Inclui *Schönbrunn Palace Ticket* + *Hofburg (Museu Sisi)* + *Möbelmuseum*. Compensa apenas com desconto Vienna City Card.
-4. **`Vienna PASS` (3 Dias) — `165,00 €` (sem metro)** (`skip`)
-   - Soma das entradas incluídas no roteiro (~125 €) é inferior ao preço do passe e não inclui *Light of Creation*, *KLANGLICHT* nem transportes públicos.
+- **Opção 1 (`a`) — `Museus, Palácios e Carruagens` / `Museums, Palaces & Carriages`:**
+  - Inclui **Kaiserliche Wagenburg** (`12 €`), **Kunsthistorisches Museum / KHM** (`22 €`), **Wagnerei und Kutschenbau Florian Staudner** (oficina de carruagens em Oberlaa sob marcação, a 6 min de metro U1 do alojamento), **Hofburg** (`25 €`) e **Cripta Imperial** (`15 €`), além de todos os destaques partilhados.
+  - **Estratégia ótima de passes (`213,90 €` total otimizado vs. `244,90 €` avulso):** **`7 Tage WIEN` (`25,20 €`) + `Vienna Flexi PASS 5 Visitas` (`92,00 €`)**, cobrindo Schönbrunn (`40 €`), Wagenburg (`12 €`), KHM (`22 €`), Hofburg (`25 €`) e Belvedere (`24 €`) = `123 €` de entradas sem exigir dias consecutivos (**poupança de ~`31 €`/pessoa**).
+- **Opção 2 (`b`) — `Ritmo Leve` / `Lighter Pace`:**
+  - Privilegia mercados de Natal, cafés históricos e passeios descontraídos durante as janelas paralelas.
+  - **Estratégia ótima de passes (`179,90 €` total com transportes):** **`7 Tage WIEN` (`25,20 €`)** na app *WienMobil* + bilhetes online avulso apenas nos destaques partilhados.
+- **`Vienna PASS` (3 Dias Consecutivos — `165,00 €`, sem metro):** `skip` — como segunda-feira fica entre domingo e terça, obrigaria a comprar 3 dias consecutivos, perdendo claramente para o *Vienna Flexi PASS* (`92 €`).
 
 ---
 

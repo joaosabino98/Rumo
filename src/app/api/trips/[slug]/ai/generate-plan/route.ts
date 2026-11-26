@@ -4,6 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
   days,
+  itineraryOptions,
   stays,
   stops,
   transportLegs,
@@ -15,7 +16,18 @@ import { isOrganizerAuthenticated } from "@/lib/auth";
 import { runBonsaiJob } from "@/lib/bonsai";
 import { kMeansClusters } from "@/lib/geo";
 
+interface DichotomySide {
+  labelPt: string;
+  labelEn: string;
+  taglinePt: string;
+  taglineEn: string;
+}
+
 interface FullPlanOutput {
+  optionsDichotomy: {
+    a: DichotomySide;
+    b: DichotomySide;
+  };
   daySummaries: {
     dayId: string;
     titlePt: string;
@@ -29,6 +41,7 @@ interface FullPlanOutput {
     sortOrder: number;
     plannedStart: string;
     plannedEnd: string;
+    optionKey: "shared" | "a" | "b";
   }[];
   alerts: {
     severity: "critical" | "warning" | "tip";
@@ -54,7 +67,7 @@ export async function POST(
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
 
-  const [tripDays, tripStops, tripStays, tripLegs, tripWeather] =
+  const [tripDays, tripStops, tripStays, tripLegs, tripWeather, existingOptions] =
     await Promise.all([
       db
         .select()
@@ -65,6 +78,11 @@ export async function POST(
       db.select().from(stays).where(eq(stays.tripId, trip.id)),
       db.select().from(transportLegs).where(eq(transportLegs.tripId, trip.id)),
       db.select().from(weatherCache).where(eq(weatherCache.tripId, trip.id)),
+      db
+        .select()
+        .from(itineraryOptions)
+        .where(eq(itineraryOptions.tripId, trip.id))
+        .orderBy(asc(itineraryOptions.sortOrder)),
     ]);
 
   const clustered = kMeansClusters(
@@ -77,20 +95,24 @@ export async function POST(
       tripId: trip.id,
       jobType: "full_plan",
       schemaName: "full_trip_plan",
-      maxTokens: 2400,
+      maxTokens: 2800,
       temperature: 0.3,
       systemPrompt:
-        "You are Rumo's trip planner. Group nearby stops into days so travelers move between places on foot (under 1 km) or by public transit (metro, tram, bus, train). Respect weekday closures, weather/sunset, arrival/departure windows, and NEVER move stops with isLocked=true. Output concise, natural bilingual European Portuguese (pt-PT) and English (en) summaries without technical words like 'cluster' or 'pool'.",
+        "You are Rumo's trip planner. Group nearby stops into days so travelers move between places on foot (under 1 km) or by public transit (metro, tram, bus, train). Keep major anchors, meals, and evening highlights as optionKey='shared', and where stops diverge in pace, theme, or intensity, schedule parallel split windows with optionKey='a' vs optionKey='b' before regrouping. Generate a sharp, natural contrasting dichotomy in optionsDichotomy (short human titles in pt-PT and en, max 4 words each, never generic 'Option A/B' alone — e.g. 'Museus, Palácios e Carruagens' vs 'Ritmo Leve', or 'Arte e História' vs 'Mercados e Cafés'). Respect weekday closures, weather/sunset, arrival/departure windows, and NEVER move stops with isLocked=true. Never use technical words like 'cluster' or 'pool'.",
       userPrompt: `Trip: ${trip.destinationName} (${trip.startDate} to ${trip.endDate}, ${trip.travelerCount} travelers)
 Stay: ${JSON.stringify(tripStays[0] ?? null)}
+Current options: ${JSON.stringify(existingOptions)}
 Transport legs: ${JSON.stringify(tripLegs)}
 Days: ${JSON.stringify(tripDays.map((d) => ({ dayId: d.id, dayIndex: d.dayIndex, date: d.date })))}
 Weather: ${JSON.stringify(tripWeather.map((w) => ({ date: w.date, tempMin: w.tempMin, tempMax: w.tempMax, sunset: w.sunset })))}
-Stops with K-Means cluster index: ${JSON.stringify(
+Stops: ${JSON.stringify(
         tripStops.map((s) => ({
           stopId: s.id,
           name: s.name,
-          clusterIdx: clustered.assignments[s.id] ?? 0,
+          category: s.category,
+          estimatedCostEur: s.estimatedCostEur,
+          optionKey: s.optionKey ?? "shared",
+          zoneIdx: clustered.assignments[s.id] ?? 0,
           dayId: s.dayId,
           isLocked: s.isLocked,
           plannedStart: s.plannedStart,
@@ -101,8 +123,37 @@ Stops with K-Means cluster index: ${JSON.stringify(
       jsonSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["daySummaries", "assignments", "alerts"],
+        required: ["optionsDichotomy", "daySummaries", "assignments", "alerts"],
         properties: {
+          optionsDichotomy: {
+            type: "object",
+            additionalProperties: false,
+            required: ["a", "b"],
+            properties: {
+              a: {
+                type: "object",
+                additionalProperties: false,
+                required: ["labelPt", "labelEn", "taglinePt", "taglineEn"],
+                properties: {
+                  labelPt: { type: "string" },
+                  labelEn: { type: "string" },
+                  taglinePt: { type: "string" },
+                  taglineEn: { type: "string" },
+                },
+              },
+              b: {
+                type: "object",
+                additionalProperties: false,
+                required: ["labelPt", "labelEn", "taglinePt", "taglineEn"],
+                properties: {
+                  labelPt: { type: "string" },
+                  labelEn: { type: "string" },
+                  taglinePt: { type: "string" },
+                  taglineEn: { type: "string" },
+                },
+              },
+            },
+          },
           daySummaries: {
             type: "array",
             items: {
@@ -123,13 +174,21 @@ Stops with K-Means cluster index: ${JSON.stringify(
             items: {
               type: "object",
               additionalProperties: false,
-              required: ["stopId", "dayId", "sortOrder", "plannedStart", "plannedEnd"],
+              required: [
+                "stopId",
+                "dayId",
+                "sortOrder",
+                "plannedStart",
+                "plannedEnd",
+                "optionKey",
+              ],
               properties: {
                 stopId: { type: "string" },
                 dayId: { type: "string" },
                 sortOrder: { type: "integer" },
                 plannedStart: { type: "string" },
                 plannedEnd: { type: "string" },
+                optionKey: { type: "string", enum: ["shared", "a", "b"] },
               },
             },
           },
@@ -181,8 +240,37 @@ Stops with K-Means cluster index: ${JSON.stringify(
           sortOrder: a.sortOrder,
           plannedStart: a.plannedStart,
           plannedEnd: a.plannedEnd,
+          optionKey: a.optionKey === "shared" ? null : a.optionKey,
         })
         .where(eq(stops.id, a.stopId));
+    }
+
+    // Persist dynamically generated contrasting option dichotomy
+    for (const [idx, key] of (["a", "b"] as const).entries()) {
+      const side = data.optionsDichotomy[key];
+      const existing = existingOptions.find((o) => o.key === key);
+      if (existing) {
+        await db
+          .update(itineraryOptions)
+          .set({
+            labelPt: side.labelPt,
+            labelEn: side.labelEn,
+            taglinePt: side.taglinePt,
+            taglineEn: side.taglineEn,
+          })
+          .where(eq(itineraryOptions.id, existing.id));
+      } else {
+        await db.insert(itineraryOptions).values({
+          id: `opt-${trip.id}-${key}`,
+          tripId: trip.id,
+          key,
+          labelPt: side.labelPt,
+          labelEn: side.labelEn,
+          taglinePt: side.taglinePt,
+          taglineEn: side.taglineEn,
+          sortOrder: idx + 1,
+        });
+      }
     }
 
     for (const alert of data.alerts.slice(0, 3)) {
@@ -194,8 +282,12 @@ Stops with K-Means cluster index: ${JSON.stringify(
       });
     }
 
-    return NextResponse.json({ jobId, updated: true });
-  } catch (err) {
+    return NextResponse.json({
+      jobId,
+      updated: true,
+      optionsDichotomy: data.optionsDichotomy,
+    });
+  } catch {
     return NextResponse.json(
       {
         error: "As sugestões automáticas não estão disponíveis neste momento.",

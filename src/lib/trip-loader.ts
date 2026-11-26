@@ -8,6 +8,7 @@ import {
   transportLegs,
   days,
   clusters,
+  itineraryOptions,
   stops,
   passRecommendations,
   tripAlerts,
@@ -42,6 +43,7 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
     tripLegs,
     tripDays,
     tripClusters,
+    tripOptions,
     tripStops,
     tripPasses,
     alertsList,
@@ -57,6 +59,11 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
       .where(eq(days.tripId, trip.id))
       .orderBy(asc(days.dayIndex)),
     db.select().from(clusters).where(eq(clusters.tripId, trip.id)),
+    db
+      .select()
+      .from(itineraryOptions)
+      .where(eq(itineraryOptions.tripId, trip.id))
+      .orderBy(asc(itineraryOptions.sortOrder)),
     db
       .select()
       .from(stops)
@@ -129,6 +136,7 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
     transportLegs: tripLegs,
     days: tripDays,
     clusters: tripClusters,
+    itineraryOptions: tripOptions,
     stops: tripStops,
     passes: tripPasses,
     alerts: alertsList,

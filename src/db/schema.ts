@@ -87,6 +87,23 @@ export const clusters = sqliteTable("clusters", {
   centroidLng: real("centroid_lng").notNull(),
 });
 
+export const itineraryOptions = sqliteTable("itinerary_options", {
+  id: text("id").primaryKey(),
+  tripId: text("trip_id")
+    .notNull()
+    .references(() => trips.id, { onDelete: "cascade" }),
+  key: text("key").notNull(), // 'a' | 'b'
+  labelPt: text("label_pt").notNull(),
+  labelEn: text("label_en").notNull(),
+  taglinePt: text("tagline_pt").notNull().default(""),
+  taglineEn: text("tagline_en").notNull().default(""),
+  recommendedPassName: text("recommended_pass_name").notNull().default(""),
+  passAdjustedTotalEur: real("pass_adjusted_total_eur"),
+  passSavingsNotePt: text("pass_savings_note_pt").notNull().default(""),
+  passSavingsNoteEn: text("pass_savings_note_en").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
 export const stops = sqliteTable("stops", {
   id: text("id").primaryKey(),
   tripId: text("trip_id")
@@ -108,6 +125,8 @@ export const stops = sqliteTable("stops", {
   isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),
   isIndoor: integer("is_indoor", { mode: "boolean" }).notNull().default(true),
   bookingStatus: text("booking_status").notNull().default("free"),
+  optionKey: text("option_key"),
+  estimatedCostEur: real("estimated_cost_eur").notNull().default(0),
   priceInfoPt: text("price_info_pt").notNull().default(""),
   priceInfoEn: text("price_info_en").notNull().default(""),
   openingHoursNotePt: text("opening_hours_note_pt").notNull().default(""),
@@ -126,6 +145,7 @@ export const passRecommendations = sqliteTable("pass_recommendations", {
   name: text("name").notNull(),
   priceEur: real("price_eur").notNull(),
   verdict: text("verdict").notNull(), // recommended | conditional | skip
+  targetOptionKey: text("target_option_key"),
   coverageSummaryPt: text("coverage_summary_pt").notNull(),
   coverageSummaryEn: text("coverage_summary_en").notNull(),
   mathBreakdownPt: text("math_breakdown_pt").notNull(),

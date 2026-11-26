@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   CalendarDays,
   ExternalLink,
+  GitFork,
   Home,
   MapPin,
   PlaneLanding,
@@ -14,6 +15,12 @@ import {
   Users,
 } from "lucide-react";
 import type { FullTripPayload, TripRow } from "@/lib/types";
+import {
+  computeDayOptionCost,
+  computeTripOptionRawCost,
+  formatEur,
+  getOptionMeta,
+} from "@/lib/costs";
 import {
   dictionary,
   formatShortDate,
@@ -81,17 +88,31 @@ export function HomeExperience({
     const media = getDayHeroMedia(day.dayIndex);
     const shortDate = formatShortDate(day.date, locale);
     const weather = weatherByDate.get(day.date);
-    const stopCount = (featuredPayload?.stops ?? []).filter(
+    const dayStops = (featuredPayload?.stops ?? []).filter(
       (s) => s.dayId === day.id
-    ).length;
+    );
+    const stopCount = dayStops.filter((s) => s.optionKey !== "b").length;
+    const costA = computeDayOptionCost(dayStops, "a");
+    const costB = computeDayOptionCost(dayStops, "b");
     return {
       day,
       media,
       shortDate,
       weather,
       stopCount,
+      costA,
+      costB,
     };
   });
+
+  const itineraryOptions = featuredPayload?.itineraryOptions ?? [];
+  const hasParallelOptions = (featuredPayload?.stops ?? []).some(
+    (s) => s.dayId && (s.optionKey === "a" || s.optionKey === "b")
+  );
+  const optA = getOptionMeta(itineraryOptions, "a", locale);
+  const optB = getOptionMeta(itineraryOptions, "b", locale);
+  const rawCostA = computeTripOptionRawCost(featuredPayload?.stops ?? [], "a");
+  const rawCostB = computeTripOptionRawCost(featuredPayload?.stops ?? [], "b");
 
   const secondaryTrips = allTrips.filter((tr) => tr.id !== featured.id);
 
@@ -234,68 +255,134 @@ export function HomeExperience({
           </div>
 
           <div className="mt-9 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-            {chapterCards.map(({ day, media, shortDate, weather, stopCount }) => {
-              const placeCue = getDayChapterPlace(day.dayIndex, locale);
-              return (
-                <Link
-                  key={day.id}
-                  href={`/t/${featured.slug}?day=${day.id}`}
-                  className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl bg-[var(--bg-night)] p-5 text-white shadow-sm"
-                >
-                  <img
-                    src={media.src}
-                    alt={locale === "pt-PT" ? media.altPt : media.altEn}
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                    style={{ objectPosition: media.focalPoint }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0C1320]/95 via-[#0C1320]/40 to-transparent" />
+            {chapterCards.map(
+              ({ day, media, shortDate, weather, stopCount, costA, costB }) => {
+                const placeCue = getDayChapterPlace(day.dayIndex, locale);
+                const costLabel =
+                  Math.abs(costA - costB) > 0.05
+                    ? `${formatEur(costB, locale)} – ${formatEur(costA, locale)}`
+                    : formatEur(costA, locale);
+                return (
+                  <Link
+                    key={day.id}
+                    href={`/t/${featured.slug}?day=${day.id}`}
+                    className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl bg-[var(--bg-night)] p-5 text-white shadow-sm"
+                  >
+                    <img
+                      src={media.src}
+                      alt={locale === "pt-PT" ? media.altPt : media.altEn}
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                      style={{ objectPosition: media.focalPoint }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0C1320]/95 via-[#0C1320]/40 to-transparent" />
 
-                  <div className="relative z-10">
-                    <div className="flex items-center justify-between gap-2 text-xs font-medium tabular-nums text-white/80">
-                      <span>
-                        {shortDate.weekday}, {shortDate.dayNum} {shortDate.month}
-                      </span>
-                      {weather && (
-                        <span className="inline-flex items-center gap-1">
-                          <WeatherIcon
-                            code={weather.weatherCode}
-                            className="h-3.5 w-3.5"
-                          />
-                          {Math.round(weather.tempMax)}° /{" "}
-                          {Math.round(weather.tempMin)}°
+                    <div className="relative z-10">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium tabular-nums text-white/80">
+                        <span>
+                          {shortDate.weekday}, {shortDate.dayNum}{" "}
+                          {shortDate.month}
                         </span>
+                        {weather && (
+                          <span className="inline-flex items-center gap-1">
+                            <WeatherIcon
+                              code={weather.weatherCode}
+                              className="h-3.5 w-3.5"
+                            />
+                            {Math.round(weather.tempMax)}° /{" "}
+                            {Math.round(weather.tempMin)}°
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="mt-2 font-display text-xl font-medium leading-snug text-white">
+                        {placeCue ||
+                          pickLocale(locale, day.titlePt, day.titleEn)}
+                      </h3>
+
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/75">
+                        {pickLocale(locale, day.summaryPt, day.summaryEn)}
+                      </p>
+
+                      <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3 text-xs font-medium tabular-nums text-white/85">
+                        <span>
+                          {stopCount}{" "}
+                          {locale === "pt-PT"
+                            ? stopCount === 1
+                              ? "paragem"
+                              : "paragens"
+                            : stopCount === 1
+                            ? "stop"
+                            : "stops"}{" "}
+                          · {costLabel}
+                        </span>
+                        <span className="text-[#E6C27A] group-hover:underline">
+                          {locale === "pt-PT" ? "Abrir" : "Open"}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              }
+            )}
+          </div>
+
+          {hasParallelOptions && (
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  {
+                    key: "a" as const,
+                    meta: optA,
+                    raw: rawCostA,
+                    accent: "#8E1B2E",
+                  },
+                  {
+                    key: "b" as const,
+                    meta: optB,
+                    raw: rawCostB,
+                    accent: "#156F52",
+                  },
+                ]
+              ).map(({ key, meta, raw, accent }) => {
+                const displayTotal = meta.row?.passAdjustedTotalEur ?? raw;
+                return (
+                  <Link
+                    key={key}
+                    href={`/t/${featured.slug}?opt=${key}`}
+                    className="group flex items-start justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--ink-primary)]"
+                  >
+                    <div>
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: `${accent}15`,
+                          color: accent,
+                        }}
+                      >
+                        <GitFork className="h-3 w-3" />
+                        {meta.label}
+                      </span>
+                      {meta.tagline && (
+                        <p className="mt-2 max-w-[48ch] text-xs leading-relaxed text-[var(--ink-secondary)]">
+                          {meta.tagline}
+                        </p>
                       )}
                     </div>
-
-                    <h3 className="mt-2 font-display text-xl font-medium leading-snug text-white">
-                      {placeCue ||
-                        pickLocale(locale, day.titlePt, day.titleEn)}
-                    </h3>
-
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/75">
-                      {pickLocale(locale, day.summaryPt, day.summaryEn)}
-                    </p>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3 text-xs font-medium tabular-nums text-white/85">
-                      <span>
-                        {stopCount}{" "}
-                        {locale === "pt-PT"
-                          ? stopCount === 1
-                            ? "experiência"
-                            : "experiências"
-                          : stopCount === 1
-                          ? "moment"
-                          : "moments"}
-                      </span>
-                      <span className="text-[#E6C27A] group-hover:underline">
-                        {locale === "pt-PT" ? "Abrir dia" : "Open day"}
-                      </span>
+                    <div className="shrink-0 text-right">
+                      <div className="font-display text-xl font-medium tabular-nums text-[var(--ink-primary)]">
+                        {formatEur(displayTotal, locale)}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-secondary)]">
+                        {meta.row?.passAdjustedTotalEur
+                          ? t.withRecommendedPasses
+                          : t.perPerson}
+                      </div>
                     </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

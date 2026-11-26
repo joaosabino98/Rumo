@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { MapPin, Plus, Trash2, X } from "lucide-react";
-import type { DayRow, StopRow } from "@/lib/types";
+import type { DayRow, ItineraryOptionRow, StopRow } from "@/lib/types";
+import { getOptionMeta } from "@/lib/costs";
 import type { Dict, Locale } from "@/lib/i18n";
 
 interface AddStopModalProps {
@@ -10,6 +11,7 @@ interface AddStopModalProps {
   centerLat: number;
   centerLng: number;
   days: DayRow[];
+  itineraryOptions?: ItineraryOptionRow[];
   defaultDayId: string | null;
   editStop?: StopRow | null;
   locale: Locale;
@@ -23,6 +25,7 @@ export function AddStopModal({
   centerLat,
   centerLng,
   days,
+  itineraryOptions = [],
   defaultDayId,
   editStop,
   locale,
@@ -39,6 +42,10 @@ export function AddStopModal({
     editStop ? editStop.dayId ?? "" : defaultDayId ?? ""
   );
   const [category, setCategory] = useState(editStop?.category ?? "palace");
+  const [optionKey, setOptionKey] = useState<string>(editStop?.optionKey ?? "");
+  const [estimatedCostEur, setEstimatedCostEur] = useState<string>(
+    editStop ? String(editStop.estimatedCostEur ?? 0) : "0"
+  );
   const [plannedStart, setPlannedStart] = useState(editStop?.plannedStart ?? "");
   const [plannedEnd, setPlannedEnd] = useState(editStop?.plannedEnd ?? "");
   const [durationMinutes, setDurationMinutes] = useState(
@@ -70,6 +77,9 @@ export function AddStopModal({
   >([]);
   const [saving, setSaving] = useState(false);
 
+  const optA = getOptionMeta(itineraryOptions, "a", locale);
+  const optB = getOptionMeta(itineraryOptions, "b", locale);
+
   useEffect(() => {
     if (editStop || mode !== "single") return;
     const q = name.trim();
@@ -96,6 +106,8 @@ export function AddStopModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+    const parsedCost = Math.max(0, Number(estimatedCostEur) || 0);
+
     try {
       if (mode === "batch" && !editStop) {
         const lines = batchText
@@ -129,6 +141,8 @@ export function AddStopModal({
             lng,
             dayId: dayId || null,
             category,
+            optionKey: optionKey || null,
+            estimatedCostEur: parsedCost,
             plannedStart,
             plannedEnd,
             durationMinutes: Number(durationMinutes) || 60,
@@ -157,6 +171,8 @@ export function AddStopModal({
             lng,
             dayId: dayId || null,
             category,
+            optionKey: optionKey || null,
+            estimatedCostEur: parsedCost,
             plannedStart,
             plannedEnd,
             durationMinutes: Number(durationMinutes) || 60,
@@ -311,7 +327,7 @@ export function AddStopModal({
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Address"
+                placeholder={locale === "pt-PT" ? "Morada" : "Address"}
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
               />
 
@@ -344,6 +360,37 @@ export function AddStopModal({
                   <option value="transit">Transit</option>
                   <option value="stay">Stay</option>
                 </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--ink-secondary)]">
+                    {t.forWhomLabel}
+                  </label>
+                  <select
+                    value={optionKey}
+                    onChange={(e) => setOptionKey(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                  >
+                    <option value="">{t.wholeGroup}</option>
+                    <option value="a">{optA.label}</option>
+                    <option value="b">{optB.label}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--ink-secondary)]">
+                    {t.estimatedCostLabel}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    max={2000}
+                    value={estimatedCostEur}
+                    onChange={(e) => setEstimatedCostEur(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs tabular-nums text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
@@ -384,7 +431,11 @@ export function AddStopModal({
                   type="text"
                   value={priceInfo}
                   onChange={(e) => setPriceInfo(e.target.value)}
-                  placeholder="Price / ticket info"
+                  placeholder={
+                    locale === "pt-PT"
+                      ? "Nota de preço / descontos"
+                      : "Price / discount note"
+                  }
                   className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--ink-primary)]"
                 />
               </div>

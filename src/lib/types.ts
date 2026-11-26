@@ -70,6 +70,21 @@ export interface ClusterRow {
   centroidLng: number;
 }
 
+export interface ItineraryOptionRow {
+  id: string;
+  tripId: string;
+  key: string;
+  labelPt: string;
+  labelEn: string;
+  taglinePt: string;
+  taglineEn: string;
+  recommendedPassName: string;
+  passAdjustedTotalEur: number | null;
+  passSavingsNotePt: string;
+  passSavingsNoteEn: string;
+  sortOrder: number;
+}
+
 export interface StopRow {
   id: string;
   tripId: string;
@@ -87,6 +102,8 @@ export interface StopRow {
   isLocked: boolean;
   isIndoor: boolean;
   bookingStatus: string;
+  optionKey: string | null;
+  estimatedCostEur: number;
   priceInfoPt: string;
   priceInfoEn: string;
   openingHoursNotePt: string;
@@ -103,6 +120,7 @@ export interface PassRecommendationRow {
   name: string;
   priceEur: number;
   verdict: string;
+  targetOptionKey: string | null;
   coverageSummaryPt: string;
   coverageSummaryEn: string;
   mathBreakdownPt: string;
@@ -174,6 +192,7 @@ export interface FullTripPayload {
   transportLegs: TransportLegRow[];
   days: DayRow[];
   clusters: ClusterRow[];
+  itineraryOptions: ItineraryOptionRow[];
   stops: StopRow[];
   passes: PassRecommendationRow[];
   alerts: TripAlertRow[];
