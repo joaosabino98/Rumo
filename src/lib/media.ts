@@ -1,0 +1,275 @@
+import type { StopRow } from "./types";
+import type { Locale } from "./i18n";
+
+export interface EditorialMedia {
+  src: string;
+  altPt: string;
+  altEn: string;
+  captionPt?: string;
+  captionEn?: string;
+  focalPoint?: string;
+}
+
+export const VIENNA_GALLERY = {
+  grabenLights: {
+    src: "/images/vienna/vienna-graben-lights.jpg",
+    altPt: "Lustres de Natal iluminados no Graben com a Catedral de Santo Estêvão ao fundo",
+    altEn: "Illuminated Christmas chandeliers on Graben looking toward St. Stephen's Cathedral",
+    captionPt: "Graben e Stephansdom ao cair da tarde",
+    captionEn: "Graben and Stephansdom at winter blue hour",
+    focalPoint: "center 42%",
+  },
+  demelKaiserschmarrn: {
+    src: "/images/vienna/demel-kaiserschmarrn.jpg",
+    altPt: "Kaiserschmarrn polvilhado com açúcar em pó e compota de ameixa num café histórico vienense",
+    altEn: "Powdered Kaiserschmarrn with plum compote and Melange coffee in a historic Viennese café",
+    captionPt: "Kaiserschmarrn quente e compota de ameixa no Café Demel",
+    captionEn: "Warm Kaiserschmarrn and plum compote at Café Demel",
+    focalPoint: "center 58%",
+  },
+  freyungMarket: {
+    src: "/images/vienna/freyung-christmas-market.jpg",
+    altPt: "Mercado de Natal tradicional na Freyung com canecas fumegantes de Punsch à noite",
+    altEn: "Traditional Altwiener Christkindlmarkt on Freyung with steaming mugs of Punsch at night",
+    captionPt: "Bancas de madeira e Punsch fumegante na Freyung",
+    captionEn: "Wooden craft stalls and steaming Punsch on Freyung",
+    focalPoint: "center 48%",
+  },
+  railjetWinter: {
+    src: "/images/vienna/vienna-railjet-winter.jpg",
+    altPt: "Comboio rápido austríaco numa estação envidraçada numa manhã fria de inverno",
+    altEn: "Austrian high-speed train under a glass station canopy on a frosty winter morning",
+    captionPt: "Ligação rápida ÖBB Railjet entre o aeroporto e a cidade",
+    captionEn: "Fast ÖBB Railjet link between the airport and the city",
+    focalPoint: "center 52%",
+  },
+  schoenbrunnAdvent: {
+    src: "/images/vienna/schoenbrunn-advent.jpg",
+    altPt: "Pátio de honra do Palácio de Schönbrunn com neve ligeira e mercado de Natal",
+    altEn: "Snow-dusted Ehrenhof courtyard of Schönbrunn Palace with Christmas market chalets",
+    captionPt: "Mercado de Advento no pátio imperial de Schönbrunn",
+    captionEn: "Advent market in the imperial courtyard of Schönbrunn",
+    focalPoint: "center 46%",
+  },
+  vytopnaTrain: {
+    src: "/images/vienna/vytopna-miniature-train.jpg",
+    altPt: "Comboio em miniatura a entregar cervejas numa mesa de madeira no restaurante Výtopna",
+    altEn: "Miniature locomotive delivering glasses of beer along tabletop tracks at Výtopna",
+    captionPt: "Comboios em miniatura até à mesa na Výtopna",
+    captionEn: "Tabletop miniature railway service at Výtopna",
+    focalPoint: "center 50%",
+  },
+  nhmHall: {
+    src: "/images/vienna/nhm-vienna-hall.jpg",
+    altPt: "Escadaria monumental e cúpula ornamentada do Naturhistorisches Museum em Viena",
+    altEn: "Grand domed staircase hall of the Naturhistorisches Museum in Vienna",
+    captionPt: "Átrio imperial do Naturhistorisches Museum",
+    captionEn: "Imperial staircase hall at the Naturhistorisches Museum",
+    focalPoint: "center 40%",
+  },
+  spittelbergTwilight: {
+    src: "/images/vienna/spittelberg-twilight.jpg",
+    altPt: "Ruela histórica empedrada de Spittelberg iluminada com grinaldas de Natal ao anoitecer",
+    altEn: "Cobblestone Biedermeier lane in Spittelberg lit with pine garlands at dusk",
+    captionPt: "Ruelas Biedermeier iluminadas em Spittelberg",
+    captionEn: "Garland-lit Biedermeier lanes of Spittelberg",
+    focalPoint: "center 48%",
+  },
+  votivkircheLights: {
+    src: "/images/vienna/votivkirche-lightshow.jpg",
+    altPt: "Interior neogótico da Votivkirche iluminado pelo espetáculo imersivo Light of Creation",
+    altEn: "Neo-Gothic nave of Votivkirche illuminated by the Light of Creation projection show",
+    captionPt: "Projeções imersivas nas abóbadas da Votivkirche",
+    captionEn: "Immersive light projections across the vaults of Votivkirche",
+    focalPoint: "center 45%",
+  },
+  rathausIceRink: {
+    src: "/images/vienna/rathausplatz-icerink.jpg",
+    altPt: "Trilhos de patinagem no gelo iluminados à noite em frente à Câmara Municipal de Viena",
+    altEn: "Illuminated outdoor ice-skating trails in front of Vienna's neo-Gothic City Hall at night",
+    captionPt: "Patinagem noturna e luzes na Rathausplatz",
+    captionEn: "Nighttime ice trails and Christkindlmarkt at Rathausplatz",
+    focalPoint: "center 42%",
+  },
+  prunksaalLibrary: {
+    src: "/images/vienna/prunksaal-library.jpg",
+    altPt: "Salão Nobre Barroco Prunksaal da Biblioteca Nacional Austríaca com estantes em nogueira e globos antigos",
+    altEn: "Baroque State Hall Prunksaal of the Austrian National Library with walnut bookshelves and historic globes",
+    captionPt: "A Prunksaal barroca da Biblioteca Nacional Austríaca",
+    captionEn: "The Baroque Prunksaal of the Austrian National Library",
+    focalPoint: "center 42%",
+  },
+  hofburgWinter: {
+    src: "/images/vienna/hofburg-winter.jpg",
+    altPt: "Cúpula verde do Palácio de Hofburg e carruagem Fiaker numa manhã de inverno em Viena",
+    altEn: "Copper dome of Hofburg Palace with a traditional Fiaker horse carriage on a winter morning",
+    captionPt: "Michaelerplatz e a ala imperial de Hofburg",
+    captionEn: "Michaelerplatz and the imperial wing of Hofburg",
+    focalPoint: "center 44%",
+  },
+  belvedereTwilight: {
+    src: "/images/vienna/belvedere-twilight.jpg",
+    altPt: "Palácio Upper Belvedere refletido no espelho de água ao anoitecer com luzes do mercado de Natal",
+    altEn: "Upper Belvedere mirrored in the garden pool at winter twilight beside glowing market stalls",
+    captionPt: "Upper Belvedere ao crepúsculo de inverno",
+    captionEn: "Upper Belvedere reflected at winter twilight",
+    focalPoint: "center 48%",
+  },
+} as const satisfies Record<string, EditorialMedia>;
+
+const STOP_ID_MEDIA: Record<string, EditorialMedia> = {
+  "stop-d1-1": VIENNA_GALLERY.railjetWinter,
+  "stop-d1-2": VIENNA_GALLERY.grabenLights,
+  "stop-d1-3": VIENNA_GALLERY.demelKaiserschmarrn,
+  "stop-d1-5": VIENNA_GALLERY.freyungMarket,
+
+  "stop-d2-1": VIENNA_GALLERY.schoenbrunnAdvent,
+  "stop-d2-2": VIENNA_GALLERY.vytopnaTrain,
+
+  "stop-d3-2": VIENNA_GALLERY.nhmHall,
+  "stop-d3-3": VIENNA_GALLERY.spittelbergTwilight,
+  "stop-d3-5": VIENNA_GALLERY.votivkircheLights,
+  "stop-d3-6": VIENNA_GALLERY.rathausIceRink,
+
+  "stop-d4-1": VIENNA_GALLERY.prunksaalLibrary,
+  "stop-d4-2": VIENNA_GALLERY.hofburgWinter,
+  "stop-d4-5": VIENNA_GALLERY.belvedereTwilight,
+
+  "stop-d5-1": VIENNA_GALLERY.railjetWinter,
+};
+
+/**
+ * Returns curated photography for a specific stop.
+ * For seed stops, returns unique photography on highlight moments and null on brief connector stops
+ * so two stops on the same day never show duplicate wallpaper.
+ * For newly added user/AI stops, matches intelligently by name or category.
+ */
+export function getStopEditorialMedia(stop: StopRow): EditorialMedia | null {
+  if (stop.id in STOP_ID_MEDIA) {
+    return STOP_ID_MEDIA[stop.id];
+  }
+
+  // Connector / interlude stops in the Vienna seed stay clean typographic field notes
+  if (stop.id.startsWith("stop-d") || stop.id.startsWith("stop-pool-")) {
+    return null;
+  }
+
+  const lower = `${stop.name} ${stop.address}`.toLowerCase();
+  if (lower.includes("schönbrunn") || lower.includes("schonbrunn")) {
+    return VIENNA_GALLERY.schoenbrunnAdvent;
+  }
+  if (lower.includes("belvedere") || lower.includes("klimt")) {
+    return VIENNA_GALLERY.belvedereTwilight;
+  }
+  if (lower.includes("prunksaal") || lower.includes("bibliothek") || lower.includes("library")) {
+    return VIENNA_GALLERY.prunksaalLibrary;
+  }
+  if (lower.includes("hofburg") || lower.includes("sisi") || lower.includes("albertina")) {
+    return VIENNA_GALLERY.hofburgWinter;
+  }
+  if (lower.includes("rathaus") || lower.includes("eistraum")) {
+    return VIENNA_GALLERY.rathausIceRink;
+  }
+  if (lower.includes("spittelberg")) {
+    return VIENNA_GALLERY.spittelbergTwilight;
+  }
+  if (lower.includes("stephans") || lower.includes("graben") || lower.includes("kohlmarkt")) {
+    return VIENNA_GALLERY.grabenLights;
+  }
+
+  switch (stop.category) {
+    case "food":
+      return VIENNA_GALLERY.demelKaiserschmarrn;
+    case "market":
+      return VIENNA_GALLERY.freyungMarket;
+    case "museum":
+      return VIENNA_GALLERY.nhmHall;
+    case "church":
+    case "event":
+      return VIENNA_GALLERY.votivkircheLights;
+    case "transit":
+    case "stay":
+      return VIENNA_GALLERY.railjetWinter;
+    case "shop":
+      return VIENNA_GALLERY.spittelbergTwilight;
+    default:
+      return VIENNA_GALLERY.hofburgWinter;
+  }
+}
+
+export function getDayHeroMedia(dayIndex: number | null): EditorialMedia {
+  switch (dayIndex) {
+    case 1:
+      return VIENNA_GALLERY.grabenLights;
+    case 2:
+      return VIENNA_GALLERY.schoenbrunnAdvent;
+    case 3:
+      return VIENNA_GALLERY.rathausIceRink;
+    case 4:
+      return VIENNA_GALLERY.belvedereTwilight;
+    case 5:
+      return VIENNA_GALLERY.railjetWinter;
+    default:
+      return VIENNA_GALLERY.prunksaalLibrary;
+  }
+}
+
+export function getDayChapterPlace(dayIndex: number, locale: Locale): string {
+  const labels: Record<number, { pt: string; en: string }> = {
+    1: { pt: "Innere Stadt à noite", en: "Innere Stadt by night" },
+    2: { pt: "Schönbrunn & Prater", en: "Schönbrunn & Prater" },
+    3: { pt: "Ringstraße & Rathaus", en: "Ringstraße & Rathaus" },
+    4: { pt: "Prunksaal & Belvedere", en: "Prunksaal & Belvedere" },
+    5: { pt: "Partida ao amanhecer", en: "Dawn departure" },
+  };
+  const match = labels[dayIndex];
+  if (!match) return "";
+  return locale === "pt-PT" ? match.pt : match.en;
+}
+
+export function getSuggestionMedia(placeName: string): EditorialMedia {
+  const lower = placeName.toLowerCase();
+  if (lower.includes("parémi") || lower.includes("paremi") || lower.includes("boulangerie") || lower.includes("café") || lower.includes("bäck")) {
+    return VIENNA_GALLERY.demelKaiserschmarrn;
+  }
+  if (lower.includes("salm") || lower.includes("belvedere")) {
+    return VIENNA_GALLERY.belvedereTwilight;
+  }
+  return VIENNA_GALLERY.spittelbergTwilight;
+}
+
+const EN_VENUE_TITLES: Record<string, string> = {
+  "Chegada VIE → Railjet → Check-in Favoritenstraße 182":
+    "Arrival at VIE → Railjet → Check-in at Favoritenstraße 182",
+  "Stephansplatz: Mercado de Natal & Rota das Luzes":
+    "Stephansplatz: Christmas Market & Lights Walk",
+  "Palácio de Schönbrunn & Mercado de Natal":
+    "Schönbrunn Palace & Courtyard Christmas Market",
+  "Riesenradplatz (Prater): Desfile Krampus & Wintermarkt":
+    "Riesenradplatz (Prater): Krampus Run & Wintermarkt",
+  "Siren Games (Dice Shopping) & Mercado de Spittelberg":
+    "Siren Games (Dice Shopping) & Spittelberg Market",
+  "Universidade de Viena (Edifício Principal)":
+    "University of Vienna (Main Arkadenhof)",
+  "Rathausplatz: Wiener Christkindlmarkt & Patinagem no Gelo":
+    "Rathausplatz: Wiener Christkindlmarkt & Ice Skating",
+  "Biblioteca Nacional Austríaca (Prunksaal)":
+    "Austrian National Library (Prunksaal)",
+  "Palácio de Hofburg (Museu Sisi & Apartamentos Imperiais)":
+    "Hofburg Palace (Sisi Museum & Imperial Apartments)",
+  "Cripta Imperial (Kapuzinergruft)": "Imperial Crypt (Kapuzinergruft)",
+  "LEPORELLO Buchhandlung, Stephansdom & Igreja Ortodoxa Grega":
+    "LEPORELLO Bookshop, Stephansdom & Greek Orthodox Church",
+  "Palácio Belvedere (Upper Belvedere) & Mercado de Natal":
+    "Upper Belvedere Palace & Christmas Market",
+  "Saída de Favoritenstraße 182 → Aeroporto de Viena (Terminal 1)":
+    "Departure from Favoritenstraße 182 → Vienna Airport (Terminal 1)",
+  "Apartamento Favoriten (Descanso)": "Favoriten Apartment (Basecamp)",
+};
+
+export function localizeVenueName(name: string, locale: Locale): string {
+  if (locale === "en" && name in EN_VENUE_TITLES) {
+    return EN_VENUE_TITLES[name];
+  }
+  return name;
+}

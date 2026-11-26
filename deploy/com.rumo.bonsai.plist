@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.rumo.bonsai</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/joasabino/.local/bin/bonsai-serve</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>BONSAI_PORT</key>
+    <string>8080</string>
+    <key>BONSAI_CTX</key>
+    <string>32768</string>
+    <key>PATH</key>
+    <string>/Users/joasabino/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <key>RunAtLoad</key>
+  <true/>
+
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/Users/joasabino/Documents/Dev/rumo/data/bonsai.out.log</string>
+
+  <key>StandardErrorPath</key>
+  <string>/Users/joasabino/Documents/Dev/rumo/data/bonsai.err.log</string>
+</dict>
+</plist>

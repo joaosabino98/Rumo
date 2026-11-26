@@ -1,0 +1,183 @@
+export interface TripRow {
+  id: string;
+  slug: string;
+  titlePt: string;
+  titleEn: string;
+  destinationName: string;
+  centerLat: number;
+  centerLng: number;
+  countryCode: string;
+  timezone: string;
+  travelerCount: number;
+  startDate: string;
+  endDate: string;
+  defaultLocale: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StayRow {
+  id: string;
+  tripId: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  checkInNotePt: string;
+  checkInNoteEn: string;
+  luggageStrategyNotePt: string;
+  luggageStrategyNoteEn: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface TransportLegRow {
+  id: string;
+  tripId: string;
+  direction: string;
+  mode: string;
+  code: string;
+  departureTime: string;
+  arrivalTime: string;
+  terminalOrStation: string;
+  transferSummaryPt: string;
+  transferSummaryEn: string;
+}
+
+export interface DayRow {
+  id: string;
+  tripId: string;
+  dayIndex: number;
+  date: string;
+  titlePt: string;
+  titleEn: string;
+  themeColorHex: string;
+  summaryPt: string;
+  summaryEn: string;
+}
+
+export interface ClusterRow {
+  id: string;
+  tripId: string;
+  dayId: string | null;
+  namePt: string;
+  nameEn: string;
+  colorHex: string;
+  transitHintPt: string;
+  transitHintEn: string;
+  centroidLat: number;
+  centroidLng: number;
+}
+
+export interface StopRow {
+  id: string;
+  tripId: string;
+  dayId: string | null;
+  clusterId: string | null;
+  sortOrder: number;
+  name: string;
+  category: string;
+  address: string;
+  lat: number;
+  lng: number;
+  plannedStart: string;
+  plannedEnd: string;
+  durationMinutes: number;
+  isLocked: boolean;
+  isIndoor: boolean;
+  bookingStatus: string;
+  priceInfoPt: string;
+  priceInfoEn: string;
+  openingHoursNotePt: string;
+  openingHoursNoteEn: string;
+  notesPt: string;
+  notesEn: string;
+  externalUrl: string;
+  source: string;
+}
+
+export interface PassRecommendationRow {
+  id: string;
+  tripId: string;
+  name: string;
+  priceEur: number;
+  verdict: string;
+  coverageSummaryPt: string;
+  coverageSummaryEn: string;
+  mathBreakdownPt: string;
+  mathBreakdownEn: string;
+}
+
+export interface TripAlertRow {
+  id: string;
+  tripId: string;
+  dayId: string | null;
+  severity: string;
+  category: string;
+  titlePt: string;
+  titleEn: string;
+  bodyPt: string;
+  bodyEn: string;
+}
+
+export interface SuggestionVoteRow {
+  id: string;
+  suggestionId: string;
+  voterToken: string;
+  voterName: string;
+  voterInitials: string;
+  createdAt: string;
+}
+
+export interface GroupSuggestionWithVotes {
+  id: string;
+  tripId: string;
+  placeName: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  authorName: string;
+  authorInitials: string;
+  note: string;
+  status: string;
+  suggestedDayId: string | null;
+  createdAt: string;
+  votes: SuggestionVoteRow[];
+}
+
+export interface HourlyWeatherPoint {
+  time: string;
+  temp: number;
+  precipProb: number;
+  weatherCode: number;
+  windSpeed: number;
+}
+
+export interface WeatherDayRow {
+  id: string;
+  tripId: string;
+  date: string;
+  hourly: HourlyWeatherPoint[];
+  sunrise: string;
+  sunset: string;
+  tempMin: number;
+  tempMax: number;
+  precipProbMax: number;
+  weatherCode: number;
+  fetchedAt: string;
+}
+
+export interface FullTripPayload {
+  trip: TripRow;
+  stays: StayRow[];
+  transportLegs: TransportLegRow[];
+  days: DayRow[];
+  clusters: ClusterRow[];
+  stops: StopRow[];
+  passes: PassRecommendationRow[];
+  alerts: TripAlertRow[];
+  suggestions: GroupSuggestionWithVotes[];
+  weather: WeatherDayRow[];
+  isOrganizer: boolean;
+  syncedAt: string;
+}

@@ -1,0 +1,23 @@
+# Dependencies & build artifacts
+node_modules/
+.next/
+out/
+dist/
+tsconfig.tsbuildinfo
+
+# Local SQLite database & runtime logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# OS & local editor/agent config
+.DS_Store
+.agents/
+.agent/

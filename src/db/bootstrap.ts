@@ -1,0 +1,194 @@
+import { sqlite } from "./index";
+
+let initialized = false;
+
+export function ensureSchema() {
+  if (initialized) return;
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS trips (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title_pt TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      destination_name TEXT NOT NULL,
+      center_lat REAL NOT NULL,
+      center_lng REAL NOT NULL,
+      country_code TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      traveler_count INTEGER NOT NULL DEFAULT 2,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      default_locale TEXT NOT NULL DEFAULT 'pt-PT',
+      organizer_pin_hash TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stays (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      address TEXT NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      check_in_note_pt TEXT NOT NULL DEFAULT '',
+      check_in_note_en TEXT NOT NULL DEFAULT '',
+      luggage_strategy_note_pt TEXT NOT NULL DEFAULT '',
+      luggage_strategy_note_en TEXT NOT NULL DEFAULT '',
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS transport_legs (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      direction TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      code TEXT NOT NULL,
+      departure_time TEXT NOT NULL,
+      arrival_time TEXT NOT NULL,
+      terminal_or_station TEXT NOT NULL,
+      transfer_summary_pt TEXT NOT NULL DEFAULT '',
+      transfer_summary_en TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS days (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      day_index INTEGER NOT NULL,
+      date TEXT NOT NULL,
+      title_pt TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      theme_color_hex TEXT NOT NULL,
+      summary_pt TEXT NOT NULL DEFAULT '',
+      summary_en TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS clusters (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+      name_pt TEXT NOT NULL,
+      name_en TEXT NOT NULL,
+      color_hex TEXT NOT NULL,
+      transit_hint_pt TEXT NOT NULL DEFAULT '',
+      transit_hint_en TEXT NOT NULL DEFAULT '',
+      centroid_lat REAL NOT NULL,
+      centroid_lng REAL NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS stops (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+      cluster_id TEXT REFERENCES clusters(id) ON DELETE SET NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'palace',
+      address TEXT NOT NULL DEFAULT '',
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      planned_start TEXT NOT NULL DEFAULT '',
+      planned_end TEXT NOT NULL DEFAULT '',
+      duration_minutes INTEGER NOT NULL DEFAULT 60,
+      is_locked INTEGER NOT NULL DEFAULT 0,
+      is_indoor INTEGER NOT NULL DEFAULT 1,
+      booking_status TEXT NOT NULL DEFAULT 'free',
+      price_info_pt TEXT NOT NULL DEFAULT '',
+      price_info_en TEXT NOT NULL DEFAULT '',
+      opening_hours_note_pt TEXT NOT NULL DEFAULT '',
+      opening_hours_note_en TEXT NOT NULL DEFAULT '',
+      notes_pt TEXT NOT NULL DEFAULT '',
+      notes_en TEXT NOT NULL DEFAULT '',
+      external_url TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'user'
+    );
+
+    CREATE TABLE IF NOT EXISTS pass_recommendations (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      price_eur REAL NOT NULL,
+      verdict TEXT NOT NULL,
+      coverage_summary_pt TEXT NOT NULL,
+      coverage_summary_en TEXT NOT NULL,
+      math_breakdown_pt TEXT NOT NULL,
+      math_breakdown_en TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_alerts (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+      severity TEXT NOT NULL,
+      category TEXT NOT NULL,
+      title_pt TEXT NOT NULL,
+      title_en TEXT NOT NULL,
+      body_pt TEXT NOT NULL,
+      body_en TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS group_suggestions (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      place_name TEXT NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      lat REAL,
+      lng REAL,
+      author_name TEXT NOT NULL,
+      author_initials TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      suggested_day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS suggestion_votes (
+      id TEXT PRIMARY KEY,
+      suggestion_id TEXT NOT NULL REFERENCES group_suggestions(id) ON DELETE CASCADE,
+      voter_token TEXT NOT NULL,
+      voter_name TEXT NOT NULL,
+      voter_initials TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS suggestion_voter_unique
+      ON suggestion_votes(suggestion_id, voter_token);
+
+    CREATE TABLE IF NOT EXISTS weather_cache (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      hourly_json TEXT NOT NULL,
+      sunrise TEXT NOT NULL,
+      sunset TEXT NOT NULL,
+      temp_min REAL NOT NULL,
+      temp_max REAL NOT NULL,
+      precip_prob_max INTEGER NOT NULL DEFAULT 0,
+      weather_code INTEGER NOT NULL DEFAULT 3,
+      fetched_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS weather_trip_date_unique
+      ON weather_cache(trip_id, date);
+
+    CREATE TABLE IF NOT EXISTS ai_jobs (
+      id TEXT PRIMARY KEY,
+      trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+      job_type TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      input_json TEXT NOT NULL,
+      result_json TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS geocode_cache (
+      query_key TEXT PRIMARY KEY,
+      results_json TEXT NOT NULL,
+      fetched_at TEXT NOT NULL
+    );
+  `);
+  initialized = true;
+}

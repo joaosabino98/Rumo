@@ -1,0 +1,1510 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  CloudOff,
+  Compass,
+  ExternalLink,
+  Footprints,
+  Info,
+  Lock,
+  LockOpen,
+  Map as MapIcon,
+  MapPin,
+  Navigation,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Route,
+  Share2,
+  Sparkles,
+  Sunset,
+  Ticket,
+  TrainFront,
+  Users,
+} from "lucide-react";
+import type { DayRow, FullTripPayload, StopRow } from "@/lib/types";
+import {
+  dictionary,
+  formatShortDate,
+  pickLocale,
+  type Locale,
+} from "@/lib/i18n";
+import {
+  getDayChapterPlace,
+  getDayHeroMedia,
+  getStopEditorialMedia,
+  localizeVenueName,
+} from "@/lib/media";
+import {
+  buildFullDayRouteUrl,
+  buildNavigateUrl,
+  describeLegConnection,
+  detectDefaultMapProvider,
+  preferredTravelMode,
+  type MapProvider,
+} from "@/lib/maps";
+import { loadTripOffline, saveTripOffline } from "@/lib/offline-db";
+import {
+  WeatherIcon,
+  formatTemp,
+  isWeatherSensitiveCode,
+} from "./WeatherIcon";
+import { TripMap } from "./TripMap";
+import { PassesDrawer } from "./PassesDrawer";
+import { GroupBoard } from "./GroupBoard";
+import { DiscoverAiPanel } from "./DiscoverAiPanel";
+import { PinModal } from "./PinModal";
+import { AddStopModal } from "./AddStopModal";
+
+interface TripWorkspaceProps {
+  initialData: FullTripPayload;
+  initialDayParam?: string;
+  initialTabParam?: string;
+}
+
+type ActiveTab = "itinerary" | "group" | "passes" | "discover";
+
+function parseMinutes(hhmm: string): number | null {
+  if (!hhmm || !hhmm.includes(":")) return null;
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+export function TripWorkspace({
+  initialData,
+  initialDayParam,
+  initialTabParam,
+}: TripWorkspaceProps) {
+  const [data, setData] = useState<FullTripPayload>(initialData);
+  const [locale, setLocale] = useState<Locale>(
+    initialData.trip.defaultLocale === "en" ? "en" : "pt-PT"
+  );
+
+  const resolvedInitialDay = useMemo(() => {
+    if (initialDayParam === "all") return "all";
+    if (
+      initialDayParam &&
+      initialData.days.some((d) => d.id === initialDayParam)
+    ) {
+      return initialDayParam;
+    }
+    return initialData.days[0]?.id ?? "all";
+  }, [initialDayParam, initialData.days]);
+
+  const resolvedInitialTab = useMemo<ActiveTab>(() => {
+    if (
+      initialTabParam === "group" ||
+      initialTabParam === "passes" ||
+      initialTabParam === "discover" ||
+      initialTabParam === "itinerary"
+    ) {
+      return initialTabParam;
+    }
+    return "itinerary";
+  }, [initialTabParam]);
+
+  const [selectedDayId, setSelectedDayId] = useState<string | "all">(
+    resolvedInitialDay
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>(resolvedInitialTab);
+  const [mapProvider, setMapProvider] = useState<MapProvider>("google");
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
+  const [hoveredStopId, setHoveredStopId] = useState<string | null>(null);
+  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
+
+  const [isOffline, setIsOffline] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [showAddStop, setShowAddStop] = useState(false);
+  const [editingStop, setEditingStop] = useState<StopRow | null>(null);
+
+  const [reoptimizing, setReoptimizing] = useState(false);
+  const [aiBannerMsg, setAiBannerMsg] = useState<string | null>(null);
+
+  const t = dictionary[locale];
+  const stay = data.stays[0] ?? null;
+
+  useEffect(() => {
+    const savedLocale = window.localStorage.getItem("rumo_locale");
+    if (savedLocale === "pt-PT" || savedLocale === "en") {
+      setLocale(savedLocale);
+    }
+    const savedMap = window.localStorage.getItem("rumo_map_provider");
+    if (savedMap === "apple" || savedMap === "google") {
+      setMapProvider(savedMap);
+    } else {
+      setMapProvider(detectDefaultMapProvider());
+    }
+
+    saveTripOffline(initialData);
+
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    setIsOffline(!navigator.onLine);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [initialData]);
+
+  const toggleLocale = (next: Locale) => {
+    setLocale(next);
+    window.localStorage.setItem("rumo_locale", next);
+  };
+
+  const toggleMapProvider = () => {
+    const next: MapProvider = mapProvider === "apple" ? "google" : "apple";
+    setMapProvider(next);
+    window.localStorage.setItem("rumo_map_provider", next);
+  };
+
+  const refreshTrip = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch(`/api/trips/${data.trip.slug}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const fresh = (await res.json()) as FullTripPayload;
+        setData(fresh);
+        saveTripOffline(fresh);
+        setIsOffline(false);
+      }
+    } catch {
+      setIsOffline(true);
+      const cached = await loadTripOffline(data.trip.slug);
+      if (cached) setData(cached);
+    } finally {
+      setSyncing(false);
+    }
+  }, [data.trip.slug]);
+
+  async function handleLogoutOrganizer() {
+    await fetch(`/api/trips/${data.trip.slug}/auth`, { method: "DELETE" });
+    await refreshTrip();
+  }
+
+  async function handleToggleLock(stop: StopRow) {
+    if (!data.isOrganizer) return;
+    await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isLocked: !stop.isLocked }),
+    });
+    await refreshTrip();
+  }
+
+  async function handleReoptimizeDay() {
+    if (selectedDayId === "all") return;
+    setReoptimizing(true);
+    setAiBannerMsg(null);
+    try {
+      const res = await fetch(
+        `/api/trips/${data.trip.slug}/ai/reoptimize-day`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dayId: selectedDayId, locale }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setAiBannerMsg(json.error || t.aiOfflineHint);
+      } else {
+        setAiBannerMsg(
+          pickLocale(locale, json.rationalePt, json.rationaleEn) ||
+            (locale === "pt-PT" ? "Dia reotimizado." : "Day re-optimized.")
+        );
+        await refreshTrip();
+      }
+    } catch {
+      setAiBannerMsg(t.aiOfflineHint);
+    } finally {
+      setReoptimizing(false);
+    }
+  }
+
+  function handleShare() {
+    const url = window.location.href;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
+  }
+
+  const activeDay =
+    selectedDayId === "all"
+      ? null
+      : data.days.find((d) => d.id === selectedDayId) ?? null;
+
+  const activeCluster = useMemo(() => {
+    if (!activeDay) return null;
+    return data.clusters.find((c) => c.dayId === activeDay.id) ?? null;
+  }, [activeDay, data.clusters]);
+
+  const visibleStops = useMemo(() => {
+    if (selectedDayId === "all") {
+      return data.stops.filter((s) => s.dayId !== null);
+    }
+    return data.stops.filter((s) => s.dayId === selectedDayId);
+  }, [data.stops, selectedDayId]);
+
+  const poolStops = useMemo(
+    () => data.stops.filter((s) => s.dayId === null),
+    [data.stops]
+  );
+
+  const weatherByDate = useMemo(
+    () => new Map(data.weather.map((w) => [w.date, w])),
+    [data.weather]
+  );
+
+  const activeWeather = activeDay ? weatherByDate.get(activeDay.date) : null;
+
+  const relevantAlerts = useMemo(() => {
+    if (selectedDayId === "all") return data.alerts;
+    return data.alerts.filter(
+      (a) => a.dayId === null || a.dayId === selectedDayId
+    );
+  }, [data.alerts, selectedDayId]);
+
+  const firstStopOfDay = visibleStops[0] ?? null;
+  const startDayMode =
+    stay && firstStopOfDay
+      ? preferredTravelMode(
+          stay.lat,
+          stay.lng,
+          firstStopOfDay.lat,
+          firstStopOfDay.lng
+        )
+      : "transit";
+  const startDayUrl = firstStopOfDay
+    ? buildNavigateUrl(
+        mapProvider,
+        firstStopOfDay.lat,
+        firstStopOfDay.lng,
+        startDayMode,
+        stay ? { lat: stay.lat, lng: stay.lng } : null
+      )
+    : null;
+  const fullDayRouteUrl = buildFullDayRouteUrl(stay, visibleStops);
+
+  const openSuggestionsCount = data.suggestions.filter(
+    (s) => s.status === "open"
+  ).length;
+
+  const heroMedia = getDayHeroMedia(activeDay?.dayIndex ?? null);
+  const activeShortDate = activeDay
+    ? formatShortDate(activeDay.date, locale)
+    : null;
+
+  const groupedDaysForRender: { day: DayRow; stops: StopRow[] }[] = useMemo(() => {
+    if (activeDay) {
+      return [{ day: activeDay, stops: visibleStops }];
+    }
+    return data.days.map((day) => ({
+      day,
+      stops: data.stops.filter((s) => s.dayId === day.id),
+    }));
+  }, [activeDay, data.days, data.stops, visibleStops]);
+
+  function renderStopCard(
+    stop: StopRow,
+    stationNumber: number,
+    day: DayRow,
+    prevPoint: { lat: number; lng: number } | null
+  ) {
+    const rawMedia = getStopEditorialMedia(stop);
+    const media =
+      selectedDayId !== "all" && rawMedia?.src === heroMedia.src
+        ? null
+        : rawMedia;
+    const displayName = localizeVenueName(stop.name, locale);
+    const lineColor = day.themeColorHex || "#8E1B2E";
+    const stopWeather = weatherByDate.get(day.date) ?? null;
+    const weatherSensitive =
+      !stop.isIndoor &&
+      stopWeather &&
+      (stopWeather.tempMin <= 0 ||
+        isWeatherSensitiveCode(stopWeather.weatherCode));
+    const isSelected = selectedStopId === stop.id;
+    const legMode = prevPoint
+      ? preferredTravelMode(prevPoint.lat, prevPoint.lng, stop.lat, stop.lng)
+      : "transit";
+    const navUrl = buildNavigateUrl(
+      mapProvider,
+      stop.lat,
+      stop.lng,
+      legMode,
+      prevPoint
+    );
+
+    const bookingLabel =
+      stop.bookingStatus === "required_online"
+        ? t.bookingRequired
+        : stop.bookingStatus === "recommended_online"
+        ? t.bookingRecommended
+        : stop.bookingStatus === "on_site"
+        ? t.bookingOnSite
+        : t.bookingFree;
+
+    const priceText = pickLocale(locale, stop.priceInfoPt, stop.priceInfoEn);
+    const hoursText = pickLocale(
+      locale,
+      stop.openingHoursNotePt,
+      stop.openingHoursNoteEn
+    );
+    const storyText = pickLocale(locale, stop.notesPt, stop.notesEn);
+
+    if (media) {
+      return (
+        <article
+          key={stop.id}
+          onMouseEnter={() => setHoveredStopId(stop.id)}
+          onMouseLeave={() => setHoveredStopId(null)}
+          onClick={() => setSelectedStopId(stop.id)}
+          className={`group cursor-pointer overflow-hidden rounded-3xl border bg-[var(--bg-surface)] transition-all ${
+            isSelected
+              ? "border-[var(--ink-primary)] shadow-md"
+              : "border-[var(--border-hairline)] hover:border-[#CFC7B8] hover:shadow-sm"
+          }`}
+        >
+          {/* Large Editorial Photograph */}
+          <div className="relative aspect-[16/10] overflow-hidden bg-[var(--bg-night)]">
+            <img
+              src={media.src}
+              alt={locale === "pt-PT" ? media.altPt : media.altEn}
+              className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+              style={{ objectPosition: media.focalPoint }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/20" />
+
+            {/* Top-left Station & Time Pill */}
+            <div className="absolute left-4 top-4 flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
+              <span
+                className="flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                style={{ backgroundColor: lineColor }}
+              >
+                {stationNumber}
+              </span>
+              <span>
+                {stop.plannedStart || "--:--"}
+                {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+              </span>
+            </div>
+
+            {/* Organizer Controls or Fixed Anchor Indicator */}
+            <div className="absolute right-4 top-4 flex items-center gap-1.5">
+              {stop.isLocked && !data.isOrganizer && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-[#101826]/80 px-2.5 py-1 text-[11px] font-medium text-[#E6C27A] backdrop-blur-md"
+                  title={t.lockedAnchor}
+                >
+                  <Lock className="h-3 w-3" />
+                  {t.lockedAnchor}
+                </span>
+              )}
+              {data.isOrganizer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleLock(stop);
+                    }}
+                    className={`rounded-full p-2 backdrop-blur-md transition-colors ${
+                      stop.isLocked
+                        ? "bg-[#101826] text-[#E6C27A]"
+                        : "bg-white/90 text-[var(--ink-primary)] hover:bg-white"
+                    }`}
+                    title={stop.isLocked ? t.unlockTime : t.lockTime}
+                  >
+                    {stop.isLocked ? (
+                      <Lock className="h-3.5 w-3.5" />
+                    ) : (
+                      <LockOpen className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEditingStop(stop);
+                      setShowAddStop(true);
+                    }}
+                    className="rounded-full bg-white/90 p-2 text-[var(--ink-primary)] backdrop-blur-md hover:bg-white"
+                    title={t.editStop}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Quiet Photo Caption */}
+            {(media.captionPt || media.captionEn) && (
+              <p className="absolute bottom-3.5 left-4 right-4 text-xs text-white/85">
+                {locale === "pt-PT" ? media.captionPt : media.captionEn}
+              </p>
+            )}
+          </div>
+
+          {/* Story & Wayfinding Details */}
+          <div className="p-6 sm:p-7">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-secondary)]">
+              <span>{stop.isIndoor ? t.indoor : t.outdoor}</span>
+              <span aria-hidden="true">·</span>
+              <span
+                className={
+                  stop.bookingStatus === "required_online"
+                    ? "font-semibold text-[var(--accent-garnet)]"
+                    : stop.bookingStatus === "recommended_online"
+                    ? "font-medium text-[#9A580D]"
+                    : ""
+                }
+              >
+                {bookingLabel}
+              </span>
+              {priceText && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums text-[var(--ink-primary)]">
+                    {priceText}
+                  </span>
+                </>
+              )}
+              {weatherSensitive && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-medium text-[#18649A]">
+                    <WeatherIcon
+                      code={stopWeather.weatherCode}
+                      className="h-3.5 w-3.5"
+                    />
+                    {t.weatherSensitive}
+                  </span>
+                </>
+              )}
+            </div>
+
+            <h3 className="mt-2 font-display text-2xl font-medium leading-snug text-[var(--ink-primary)] sm:text-[1.7rem]">
+              {displayName}
+            </h3>
+
+            {hoursText && (
+              <p className="mt-2 text-xs font-semibold tabular-nums text-[var(--ink-primary)]">
+                {hoursText}
+              </p>
+            )}
+
+            {storyText && (
+              <p className="mt-2.5 max-w-[64ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+                {storyText}
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                <span>{stop.address}</span>
+              </span>
+
+              <a
+                href={navUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+              >
+                <ExternalLink className="h-3 w-3" />
+                {t.navigateHere}
+              </a>
+            </div>
+          </div>
+        </article>
+      );
+    }
+
+    // Architectural / Walking Interlude Card (clean warm limestone field note)
+    return (
+      <article
+        key={stop.id}
+        onMouseEnter={() => setHoveredStopId(stop.id)}
+        onMouseLeave={() => setHoveredStopId(null)}
+        onClick={() => setSelectedStopId(stop.id)}
+        className={`relative cursor-pointer rounded-2xl border p-5 transition-all sm:p-6 ${
+          isSelected
+            ? "border-[var(--ink-primary)] bg-[var(--bg-surface)] shadow-sm"
+            : "border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 hover:bg-[var(--bg-surface)]"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span
+              className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold tabular-nums text-white"
+              style={{ backgroundColor: lineColor }}
+            >
+              {stationNumber}
+            </span>
+            <span className="font-semibold tabular-nums text-[var(--ink-primary)]">
+              {stop.plannedStart || "--:--"}
+              {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+            </span>
+            <span className="text-[var(--ink-muted)]">·</span>
+            <span className="text-[var(--ink-secondary)]">
+              {stop.isIndoor ? t.indoor : t.outdoor}
+            </span>
+            {priceText && (
+              <>
+                <span className="text-[var(--ink-muted)]">·</span>
+                <span className="tabular-nums text-[var(--ink-primary)]">
+                  {priceText}
+                </span>
+              </>
+            )}
+          </div>
+
+          {data.isOrganizer && (
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleLock(stop);
+                }}
+                className={`rounded-full p-1.5 ${
+                  stop.isLocked
+                    ? "bg-[var(--ink-primary)] text-white"
+                    : "bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+                title={stop.isLocked ? t.unlockTime : t.lockTime}
+              >
+                {stop.isLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <LockOpen className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setEditingStop(stop);
+                  setShowAddStop(true);
+                }}
+                className="rounded-full bg-white p-1.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                title={t.editStop}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <h3 className="mt-2.5 font-display text-xl font-medium leading-snug text-[var(--ink-primary)] sm:text-2xl">
+          {displayName}
+        </h3>
+
+        {hoursText && (
+          <p className="mt-1.5 text-xs font-semibold tabular-nums text-[var(--ink-primary)]">
+            {hoursText}
+          </p>
+        )}
+
+        {storyText && (
+          <p className="mt-2 max-w-[64ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+            {storyText}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+            <span>{stop.address}</span>
+          </span>
+
+          <a
+            href={navUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+          >
+            <ExternalLink className="h-3 w-3" />
+            {t.navigateHere}
+          </a>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] pb-24 text-[var(--ink-primary)] lg:pb-16">
+      {/* Top Editorial Masthead */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[#FAF8F5]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <Link
+              href="/"
+              className="font-display text-xl font-medium tracking-tight text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+            >
+              Rumo
+            </Link>
+            <span aria-hidden="true" className="text-[var(--border-hairline)]">
+              /
+            </span>
+            <span className="truncate text-sm font-medium text-[var(--ink-secondary)]">
+              {pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
+            </span>
+          </div>
+
+          {/* Desktop Section Navigation */}
+          <nav className="hidden items-center gap-7 lg:flex">
+            {(
+              [
+                { id: "itinerary", label: t.itinerary },
+                {
+                  id: "group",
+                  label: t.groupBoard,
+                  badge: openSuggestionsCount,
+                },
+                {
+                  id: "passes",
+                  label: locale === "pt-PT" ? "Passes e voos" : "Passes & flights",
+                },
+                {
+                  id: "discover",
+                  label: locale === "pt-PT" ? "Descobrir" : "Discover",
+                },
+              ] as const
+            ).map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative flex h-14 items-center gap-1.5 text-sm font-medium transition-colors ${
+                    active
+                      ? "text-[var(--ink-primary)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {"badge" in item && item.badge > 0 && (
+                    <span className="rounded-full bg-[var(--bg-stone)] px-1.5 py-0.2 text-[11px] font-semibold tabular-nums text-[var(--ink-primary)]">
+                      {item.badge}
+                    </span>
+                  )}
+                  {active && (
+                    <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--accent-garnet)]" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Utility Controls */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => toggleLocale("pt-PT")}
+                className={`rounded-full px-2.5 py-1 ${
+                  locale === "pt-PT"
+                    ? "bg-white text-[var(--ink-primary)] shadow-2xs"
+                    : "text-[var(--ink-secondary)]"
+                }`}
+              >
+                PT
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLocale("en")}
+                className={`rounded-full px-2.5 py-1 ${
+                  locale === "en"
+                    ? "bg-white text-[var(--ink-primary)] shadow-2xs"
+                    : "text-[var(--ink-secondary)]"
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleMapProvider}
+              title={t.mapsApp}
+              className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)] sm:inline-flex"
+            >
+              <Navigation className="h-3 w-3" />
+              {mapProvider === "apple" ? "Apple" : "Google"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center justify-center rounded-full border border-[var(--border-hairline)] bg-white p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              title={copiedLink ? t.linkCopied : t.shareLink}
+              aria-label={t.shareLink}
+            >
+              {copiedLink ? (
+                <Check className="h-3.5 w-3.5 text-[#156F52]" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={refreshTrip}
+              disabled={syncing}
+              className={`${
+                isOffline ? "inline-flex" : "hidden sm:inline-flex"
+              } items-center justify-center rounded-full border p-2 ${
+                isOffline
+                  ? "border-[#E6C27A] bg-[#FFFBEB] text-[#9A580D]"
+                  : "border-[var(--border-hairline)] bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              }`}
+              title={isOffline ? t.offlineMode : t.syncNow}
+              aria-label={isOffline ? t.offlineMode : t.syncNow}
+            >
+              {isOffline ? (
+                <CloudOff className="h-3.5 w-3.5" />
+              ) : (
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
+                />
+              )}
+            </button>
+
+            {data.isOrganizer ? (
+              <button
+                type="button"
+                onClick={handleLogoutOrganizer}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
+                title={t.lockOrganizer}
+              >
+                <LockOpen className="h-3.5 w-3.5 text-[#E6C27A]" />
+                <span className="hidden md:inline">{t.organizerMode}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowPinModal(true)}
+                className="inline-flex items-center justify-center rounded-full border border-[var(--border-hairline)] bg-white p-2 text-[var(--ink-secondary)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                title={t.unlockOrganizer}
+                aria-label={t.unlockOrganizer}
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {activeTab === "itinerary" ? (
+        <>
+          {/* Immersive Chapter Hero */}
+          <section className="relative overflow-hidden bg-[var(--bg-night)] text-white">
+            <img
+              key={heroMedia.src}
+              src={heroMedia.src}
+              alt={locale === "pt-PT" ? heroMedia.altPt : heroMedia.altEn}
+              className="rumo-hero-photo absolute inset-0 h-full w-full object-cover"
+              style={{ objectPosition: heroMedia.focalPoint }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1420] via-[#0D1420]/58 to-[#0D1420]/25" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1420]/75 via-[#0D1420]/25 to-transparent" />
+
+            <div className="relative z-10 mx-auto max-w-7xl px-5 pb-9 pt-14 sm:px-8 sm:pb-12 sm:pt-20">
+              <div className="max-w-3xl">
+                {activeDay && activeShortDate ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium tabular-nums text-white/85 sm:text-sm">
+                    <span className="inline-flex items-center gap-2 font-semibold text-white">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: activeDay.themeColorHex }}
+                      />
+                      {t.day} {activeDay.dayIndex} · {activeShortDate.weekday},{" "}
+                      {activeShortDate.dayNum} {activeShortDate.month}
+                    </span>
+
+                    {activeWeather && (
+                      <>
+                        <span aria-hidden="true" className="text-white/40">
+                          /
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <WeatherIcon
+                            code={activeWeather.weatherCode}
+                            className="h-4 w-4"
+                          />
+                          {formatTemp(activeWeather.tempMax)} /{" "}
+                          {formatTemp(activeWeather.tempMin)}
+                        </span>
+                        <span aria-hidden="true" className="text-white/40">
+                          /
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[#E6C27A]">
+                          <Sunset className="h-3.5 w-3.5" />
+                          {t.sunsetAt} {activeWeather.sunset}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs font-medium tabular-nums text-white/85 sm:text-sm">
+                    {data.trip.destinationName} · {data.trip.startDate} –{" "}
+                    {data.trip.endDate} · {data.trip.travelerCount}{" "}
+                    {t.travelers}
+                  </p>
+                )}
+
+                <h1 className="mt-2.5 font-display text-3xl font-medium leading-[1.08] text-white sm:text-4xl lg:text-5xl">
+                  {activeDay
+                    ? pickLocale(locale, activeDay.titlePt, activeDay.titleEn)
+                    : pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
+                </h1>
+
+                <p className="mt-3 max-w-[62ch] text-sm leading-relaxed text-white/85 sm:text-base">
+                  {activeDay
+                    ? pickLocale(
+                        locale,
+                        activeDay.summaryPt,
+                        activeDay.summaryEn
+                      )
+                    : locale === "pt-PT"
+                    ? "Visão completa dos cinco capítulos em Viena, desde a chegada pela linha U1 até à despedida no Belvedere e KLANGLICHT."
+                    : "Complete view of all five chapters in Vienna, from landing on the U1 line to the farewell evening at Belvedere and KLANGLICHT."}
+                </p>
+
+                {/* Primary Day Actions */}
+                <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                  {startDayUrl && (
+                    <a
+                      href={startDayUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-[#141B26] shadow-md transition-transform hover:scale-[1.01]"
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      {t.startDay}
+                    </a>
+                  )}
+                  {fullDayRouteUrl && (
+                    <a
+                      href={fullDayRouteUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/12 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md transition-colors hover:bg-white/20"
+                    >
+                      <Route className="h-3.5 w-3.5" />
+                      {t.fullRoute}
+                    </a>
+                  )}
+                  {data.isOrganizer && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStop(null);
+                          setShowAddStop(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/12 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {t.addStop}
+                      </button>
+                      {activeDay && (
+                        <button
+                          type="button"
+                          onClick={handleReoptimizeDay}
+                          disabled={reoptimizing}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C27A]/50 bg-[#101826]/70 px-4 py-2.5 text-xs font-medium text-[#E6C27A] backdrop-blur-md hover:bg-[#101826] disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {reoptimizing ? t.reoptimizing : t.reoptimizeDay}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Sticky Chapter Strip */}
+          <div className="sticky top-14 z-30 border-b border-[var(--border-hairline)] bg-[#FAF8F5]/95 backdrop-blur-md">
+            <div className="no-scrollbar mx-auto flex max-w-7xl items-stretch gap-6 overflow-x-auto px-5 sm:px-8">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDayId("all");
+                  setSelectedStopId(null);
+                }}
+                className={`relative shrink-0 py-3.5 text-left transition-colors ${
+                  selectedDayId === "all"
+                    ? "text-[var(--ink-primary)]"
+                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <div className="text-xs font-semibold">
+                  {locale === "pt-PT" ? "Visão geral" : "Overview"}
+                </div>
+                <div className="mt-0.5 text-[11px] tabular-nums text-[var(--ink-muted)]">
+                  {data.days.length} {t.daysCount}
+                </div>
+                {selectedDayId === "all" && (
+                  <span className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full bg-[var(--ink-primary)]" />
+                )}
+              </button>
+
+              {data.days.map((day) => {
+                const dInfo = formatShortDate(day.date, locale);
+                const w = weatherByDate.get(day.date);
+                const active = selectedDayId === day.id;
+                const placeCue = getDayChapterPlace(day.dayIndex, locale);
+
+                return (
+                  <button
+                    key={day.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDayId(day.id);
+                      setSelectedStopId(null);
+                    }}
+                    className={`relative shrink-0 py-3.5 text-left transition-colors ${
+                      active
+                        ? "text-[var(--ink-primary)]"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold tabular-nums">
+                      <span>
+                        {dInfo.weekday} {dInfo.dayNum}
+                      </span>
+                      {w && (
+                        <span className="inline-flex items-center gap-1 font-normal text-[var(--ink-muted)]">
+                          <WeatherIcon
+                            code={w.weatherCode}
+                            className="h-3 w-3"
+                          />
+                          {Math.round(w.tempMax)}°
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 max-w-[160px] truncate text-[11px] text-[var(--ink-muted)]">
+                      {placeCue ||
+                        pickLocale(locale, day.titlePt, day.titleEn)}
+                    </div>
+                    {active && (
+                      <span
+                        className="absolute bottom-0 left-0 right-0 h-[3px] rounded-t-full"
+                        style={{ backgroundColor: day.themeColorHex }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Main Asymmetric Editorial + Atlas Layout */}
+          <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-11">
+            {aiBannerMsg && (
+              <div className="mb-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-3.5 text-sm text-[var(--ink-primary)]">
+                {aiBannerMsg}
+              </div>
+            )}
+
+            <div className="lg:grid lg:grid-cols-12 lg:items-start lg:gap-10">
+              {/* Left 7 Columns: Experiential Story & Vignettes */}
+              <div className="space-y-8 lg:col-span-7">
+                {/* Quiet Collapsible Field Notes */}
+                {relevantAlerts.length > 0 && (
+                  <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/70">
+                    <button
+                      type="button"
+                      onClick={() => setAlertsExpanded((v) => !v)}
+                      className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5 text-xs">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent-garnet)]" />
+                        <span className="font-semibold text-[var(--ink-primary)]">
+                          {locale === "pt-PT"
+                            ? "Notas práticas de terreno"
+                            : "Practical field notes"}
+                        </span>
+                        <span className="hidden truncate text-[var(--ink-secondary)] sm:inline">
+                          ·{" "}
+                          {pickLocale(
+                            locale,
+                            relevantAlerts[0].titlePt,
+                            relevantAlerts[0].titleEn
+                          )}
+                        </span>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--ink-secondary)]">
+                        {relevantAlerts.length}
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${
+                            alertsExpanded ? "rotate-180" : ""
+                          }`}
+                        />
+                      </span>
+                    </button>
+
+                    {alertsExpanded && (
+                      <div className="space-y-3 border-t border-[var(--border-hairline)] px-5 py-4">
+                        {relevantAlerts.map((alert) => (
+                          <div
+                            key={alert.id}
+                            className="flex items-start gap-2.5 text-xs"
+                          >
+                            {alert.severity === "critical" ? (
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                            ) : (
+                              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                            )}
+                            <div>
+                              <p className="font-semibold text-[var(--ink-primary)]">
+                                {pickLocale(
+                                  locale,
+                                  alert.titlePt,
+                                  alert.titleEn
+                                )}
+                              </p>
+                              <p className="mt-0.5 max-w-[66ch] leading-relaxed text-[var(--ink-secondary)]">
+                                {pickLocale(locale, alert.bodyPt, alert.bodyEn)}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Day Chapters & Stop Vignettes */}
+                {visibleStops.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center text-sm text-[var(--ink-secondary)]">
+                    {t.noStopsDay}
+                  </div>
+                ) : (
+                  <div className="space-y-12">
+                    {groupedDaysForRender.map(({ day, stops: dayStops }) => {
+                      if (dayStops.length === 0) return null;
+                      const dShort = formatShortDate(day.date, locale);
+                      const dayWeather = weatherByDate.get(day.date);
+                      const sunsetMins =
+                        parseMinutes(dayWeather?.sunset || "16:04") ?? 964;
+
+                      return (
+                        <section key={day.id} className="space-y-6">
+                          {/* Subheader shown when viewing all days together */}
+                          {selectedDayId === "all" && (
+                            <div className="border-b border-[var(--border-hairline)] pb-3">
+                              <div className="flex items-center gap-2 text-xs font-semibold tabular-nums text-[var(--ink-secondary)]">
+                                <span
+                                  className="h-2.5 w-2.5 rounded-full"
+                                  style={{
+                                    backgroundColor: day.themeColorHex,
+                                  }}
+                                />
+                                <span>
+                                  {t.day} {day.dayIndex} · {dShort.weekday},{" "}
+                                  {dShort.dayNum} {dShort.month}
+                                </span>
+                              </div>
+                              <h2 className="mt-1 font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
+                                {pickLocale(locale, day.titlePt, day.titleEn)}
+                              </h2>
+                            </div>
+                          )}
+
+                          {dayStops.map((stop, idx) => {
+                            const prevStop = idx > 0 ? dayStops[idx - 1] : null;
+                            const originPoint = prevStop
+                              ? {
+                                  id: prevStop.id,
+                                  lat: prevStop.lat,
+                                  lng: prevStop.lng,
+                                }
+                              : stay
+                              ? {
+                                  id: "stay",
+                                  lat: stay.lat,
+                                  lng: stay.lng,
+                                }
+                              : null;
+
+                            const legInfo = originPoint
+                              ? describeLegConnection({
+                                  fromId: originPoint.id,
+                                  fromLat: originPoint.lat,
+                                  fromLng: originPoint.lng,
+                                  toId: stop.id,
+                                  toLat: stop.lat,
+                                  toLng: stop.lng,
+                                  locale,
+                                  provider: mapProvider,
+                                })
+                              : null;
+
+                            const prevStart = prevStop
+                              ? parseMinutes(prevStop.plannedStart)
+                              : null;
+                            const currStart = parseMinutes(stop.plannedStart);
+                            const crossedSunset =
+                              prevStart !== null &&
+                              currStart !== null &&
+                              prevStart < sunsetMins &&
+                              currStart >= sunsetMins;
+
+                            return (
+                              <div key={stop.id} className="space-y-4">
+                                {legInfo && (
+                                  <div className="flex items-center gap-3 pl-3">
+                                    <span
+                                      className="h-5 w-[2px] rounded-full opacity-40"
+                                      style={{
+                                        backgroundColor: day.themeColorHex,
+                                      }}
+                                    />
+                                    <a
+                                      href={legInfo.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                                    >
+                                      {legInfo.mode === "walking" ? (
+                                        <Footprints className="h-3.5 w-3.5 shrink-0 text-[#156F52]" />
+                                      ) : (
+                                        <TrainFront className="h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                                      )}
+                                      <span className="tabular-nums">
+                                        {idx === 0 && stay
+                                          ? `${
+                                              locale === "pt-PT"
+                                                ? "Desde o alojamento · "
+                                                : "From stay · "
+                                            }${legInfo.summary}`
+                                          : legInfo.summary}
+                                      </span>
+                                    </a>
+                                  </div>
+                                )}
+
+                                {crossedSunset && (
+                                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-5 py-4 text-xs text-white/90">
+                                    <div className="flex items-center gap-3">
+                                      <Sunset className="h-4 w-4 shrink-0 text-[#E6C27A]" />
+                                      <p className="leading-relaxed">
+                                        <strong className="font-semibold tabular-nums text-[#E6C27A]">
+                                          {dayWeather?.sunset || "16:04"}
+                                        </strong>{" "}
+                                        ·{" "}
+                                        {locale === "pt-PT"
+                                          ? "Cai a noite em Viena. Acendem-se as luzes de Natal e os mercados noturnos."
+                                          : "Night falls over Vienna. Street chandeliers and evening Advent markets light up."}
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {renderStopCard(
+                                  stop,
+                                  idx + 1,
+                                  day,
+                                  originPoint
+                                    ? {
+                                        lat: originPoint.lat,
+                                        lng: originPoint.lng,
+                                      }
+                                    : null
+                                )}
+                              </div>
+                            );
+                          })}
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Optional Places */}
+                {poolStops.length > 0 && (
+                  <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Compass className="h-4 w-4 text-[var(--ink-secondary)]" />
+                        <h3 className="font-display text-xl font-medium text-[var(--ink-primary)]">
+                          {t.candidatePool}
+                        </h3>
+                      </div>
+                      <span className="text-xs font-medium tabular-nums text-[var(--ink-secondary)]">
+                        {poolStops.length}{" "}
+                        {locale === "pt-PT"
+                          ? poolStops.length === 1
+                            ? "lugar"
+                            : "lugares"
+                          : poolStops.length === 1
+                          ? "place"
+                          : "places"}
+                      </span>
+                    </div>
+                    <div className="mt-4 divide-y divide-[var(--border-hairline)]">
+                      {poolStops.map((stop) => (
+                        <div
+                          key={stop.id}
+                          className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-display text-lg font-medium text-[var(--ink-primary)]">
+                              {stop.name}
+                            </p>
+                            <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                              {pickLocale(locale, stop.notesPt, stop.notesEn)}
+                            </p>
+                          </div>
+                          {data.isOrganizer && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStop(stop);
+                                setShowAddStop(true);
+                              }}
+                              className="shrink-0 rounded-full border border-[var(--border-hairline)] px-3 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+                            >
+                              {t.editStop}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+
+              {/* Right 5 Columns: Sticky Pocket Atlas & Transit Cue */}
+              <aside className="hidden lg:col-span-5 lg:sticky lg:top-[128px] lg:block lg:space-y-3">
+                {activeCluster && (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+                    <TrainFront
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      style={{ color: activeCluster.colorHex }}
+                    />
+                    <div>
+                      <p className="font-semibold text-[var(--ink-primary)]">
+                        {pickLocale(
+                          locale,
+                          activeCluster.namePt,
+                          activeCluster.nameEn
+                        )}
+                      </p>
+                      <p className="mt-0.5 leading-relaxed text-[var(--ink-secondary)]">
+                        {pickLocale(
+                          locale,
+                          activeCluster.transitHintPt,
+                          activeCluster.transitHintEn
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="h-[calc(100vh-210px)] min-h-[480px] max-h-[680px] overflow-hidden rounded-3xl border border-[var(--border-hairline)] shadow-xs">
+                  <TripMap
+                    centerLat={data.trip.centerLat}
+                    centerLng={data.trip.centerLng}
+                    stay={stay}
+                    days={data.days}
+                    visibleStops={visibleStops}
+                    selectedDayId={selectedDayId}
+                    hoveredStopId={hoveredStopId}
+                    selectedStopId={selectedStopId}
+                    onSelectStop={(id) => setSelectedStopId(id)}
+                    mapProvider={mapProvider}
+                    locale={locale}
+                    t={t}
+                  />
+                </div>
+              </aside>
+            </div>
+          </main>
+        </>
+      ) : (
+        <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12">
+          {activeTab === "group" ? (
+            <GroupBoard
+              slug={data.trip.slug}
+              centerLat={data.trip.centerLat}
+              centerLng={data.trip.centerLng}
+              days={data.days}
+              suggestions={data.suggestions}
+              isOrganizer={data.isOrganizer}
+              locale={locale}
+              t={t}
+              onRefresh={refreshTrip}
+            />
+          ) : activeTab === "passes" ? (
+            <PassesDrawer
+              slug={data.trip.slug}
+              passes={data.passes}
+              stays={data.stays}
+              transportLegs={data.transportLegs}
+              isOrganizer={data.isOrganizer}
+              locale={locale}
+              t={t}
+              onRefresh={refreshTrip}
+            />
+          ) : (
+            <DiscoverAiPanel
+              slug={data.trip.slug}
+              tripId={data.trip.id}
+              days={data.days}
+              isOrganizer={data.isOrganizer}
+              locale={locale}
+              t={t}
+              onUnlockClick={() => setShowPinModal(true)}
+              onRefresh={refreshTrip}
+            />
+          )}
+        </main>
+      )}
+
+      {/* Mobile Floating Map Button (when viewing Itinerary) */}
+      {activeTab === "itinerary" && !mobileMapOpen && (
+        <button
+          type="button"
+          onClick={() => setMobileMapOpen(true)}
+          className="fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-[var(--bg-night)] px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:hidden"
+        >
+          <MapIcon className="h-4 w-4 text-[#E6C27A]" />
+          {locale === "pt-PT" ? "Mapa da rota" : "Route map"}
+        </button>
+      )}
+
+      {/* Mobile Fullscreen Map Sheet */}
+      {mobileMapOpen && (
+        <div className="fixed inset-0 z-50 bg-[var(--bg-canvas)] lg:hidden">
+          <TripMap
+            centerLat={data.trip.centerLat}
+            centerLng={data.trip.centerLng}
+            stay={stay}
+            days={data.days}
+            visibleStops={visibleStops}
+            selectedDayId={selectedDayId}
+            hoveredStopId={hoveredStopId}
+            selectedStopId={selectedStopId}
+            onSelectStop={(id) => setSelectedStopId(id)}
+            mapProvider={mapProvider}
+            locale={locale}
+            expanded
+            onToggleExpand={() => setMobileMapOpen(false)}
+            t={t}
+          />
+        </div>
+      )}
+
+      {/* Mobile Fixed Bottom Navigation */}
+      <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t border-[var(--border-hairline)] bg-[#FAF8F5]/96 px-2 py-2 backdrop-blur-md lg:hidden">
+        <button
+          type="button"
+          onClick={() => setActiveTab("itinerary")}
+          className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold ${
+            activeTab === "itinerary"
+              ? "text-[var(--accent-garnet)]"
+              : "text-[var(--ink-secondary)]"
+          }`}
+        >
+          <CalendarDays className="h-4 w-4" />
+          {t.itinerary}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("group")}
+          className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold ${
+            activeTab === "group"
+              ? "text-[var(--accent-garnet)]"
+              : "text-[var(--ink-secondary)]"
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          {t.groupBoard}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("passes")}
+          className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold ${
+            activeTab === "passes"
+              ? "text-[var(--accent-garnet)]"
+              : "text-[var(--ink-secondary)]"
+          }`}
+        >
+          <Ticket className="h-4 w-4" />
+          {t.passes}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("discover")}
+          className={`flex flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-semibold ${
+            activeTab === "discover"
+              ? "text-[var(--accent-garnet)]"
+              : "text-[var(--ink-secondary)]"
+          }`}
+        >
+          <Sparkles className="h-4 w-4" />
+          {locale === "pt-PT" ? "Descobrir" : "Discover"}
+        </button>
+      </nav>
+
+      {/* Modals */}
+      {showPinModal && (
+        <PinModal
+          slug={data.trip.slug}
+          t={t}
+          onClose={() => setShowPinModal(false)}
+          onUnlocked={async () => {
+            setShowPinModal(false);
+            await refreshTrip();
+          }}
+        />
+      )}
+
+      {showAddStop && (
+        <AddStopModal
+          slug={data.trip.slug}
+          centerLat={data.trip.centerLat}
+          centerLng={data.trip.centerLng}
+          days={data.days}
+          defaultDayId={
+            selectedDayId === "all"
+              ? data.days[0]?.id ?? null
+              : selectedDayId
+          }
+          editStop={editingStop}
+          locale={locale}
+          t={t}
+          onClose={() => {
+            setShowAddStop(false);
+            setEditingStop(null);
+          }}
+          onSaved={refreshTrip}
+        />
+      )}
+    </div>
+  );
+}

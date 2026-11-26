@@ -1,0 +1,461 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { MapPin, Plus, Trash2, X } from "lucide-react";
+import type { DayRow, StopRow } from "@/lib/types";
+import type { Dict, Locale } from "@/lib/i18n";
+
+interface AddStopModalProps {
+  slug: string;
+  centerLat: number;
+  centerLng: number;
+  days: DayRow[];
+  defaultDayId: string | null;
+  editStop?: StopRow | null;
+  locale: Locale;
+  t: Dict;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}
+
+export function AddStopModal({
+  slug,
+  centerLat,
+  centerLng,
+  days,
+  defaultDayId,
+  editStop,
+  locale,
+  t,
+  onClose,
+  onSaved,
+}: AddStopModalProps) {
+  const [mode, setMode] = useState<"single" | "batch">("single");
+  const [name, setName] = useState(editStop?.name ?? "");
+  const [address, setAddress] = useState(editStop?.address ?? "");
+  const [lat, setLat] = useState<number>(editStop?.lat ?? centerLat);
+  const [lng, setLng] = useState<number>(editStop?.lng ?? centerLng);
+  const [dayId, setDayId] = useState<string>(
+    editStop ? editStop.dayId ?? "" : defaultDayId ?? ""
+  );
+  const [category, setCategory] = useState(editStop?.category ?? "palace");
+  const [plannedStart, setPlannedStart] = useState(editStop?.plannedStart ?? "");
+  const [plannedEnd, setPlannedEnd] = useState(editStop?.plannedEnd ?? "");
+  const [durationMinutes, setDurationMinutes] = useState(
+    editStop?.durationMinutes ?? 60
+  );
+  const [isLocked, setIsLocked] = useState(editStop?.isLocked ?? false);
+  const [isIndoor, setIsIndoor] = useState(editStop?.isIndoor ?? true);
+  const [bookingStatus, setBookingStatus] = useState(
+    editStop?.bookingStatus ?? "free"
+  );
+  const [priceInfo, setPriceInfo] = useState(
+    editStop
+      ? locale === "pt-PT"
+        ? editStop.priceInfoPt
+        : editStop.priceInfoEn
+      : ""
+  );
+  const [notes, setNotes] = useState(
+    editStop
+      ? locale === "pt-PT"
+        ? editStop.notesPt
+        : editStop.notesEn
+      : ""
+  );
+  const [batchText, setBatchText] = useState("");
+  const [searchHits, setSearchHits] = useState<
+    { name: string; address: string; lat: number; lng: number }[]
+  >([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (editStop || mode !== "single") return;
+    const q = name.trim();
+    if (q.length < 3) {
+      setSearchHits([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/geocode?q=${encodeURIComponent(q)}&lat=${centerLat}&lng=${centerLng}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setSearchHits(data.results?.slice(0, 5) ?? []);
+        }
+      } catch {
+        setSearchHits([]);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [name, centerLat, centerLng, editStop, mode]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (mode === "batch" && !editStop) {
+        const lines = batchText
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length === 0) return;
+        const res = await fetch(`/api/trips/${slug}/stops`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            batchLines: lines,
+            dayId: dayId || null,
+          }),
+        });
+        if (res.ok) {
+          await onSaved();
+          onClose();
+        }
+        return;
+      }
+
+      if (editStop) {
+        const res = await fetch(`/api/trips/${slug}/stops/${editStop.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: name.trim(),
+            address: address.trim(),
+            lat,
+            lng,
+            dayId: dayId || null,
+            category,
+            plannedStart,
+            plannedEnd,
+            durationMinutes: Number(durationMinutes) || 60,
+            isLocked,
+            isIndoor,
+            bookingStatus,
+            priceInfoPt: locale === "pt-PT" ? priceInfo : editStop.priceInfoPt,
+            priceInfoEn: locale === "en" ? priceInfo : editStop.priceInfoEn,
+            notesPt: locale === "pt-PT" ? notes : editStop.notesPt,
+            notesEn: locale === "en" ? notes : editStop.notesEn,
+          }),
+        });
+        if (res.ok) {
+          await onSaved();
+          onClose();
+        }
+      } else {
+        const res = await fetch(`/api/trips/${slug}/stops`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: name.trim(),
+            address: address.trim(),
+            lat,
+            lng,
+            dayId: dayId || null,
+            category,
+            plannedStart,
+            plannedEnd,
+            durationMinutes: Number(durationMinutes) || 60,
+            isLocked,
+            isIndoor,
+            bookingStatus,
+            priceInfoPt: priceInfo,
+            priceInfoEn: priceInfo,
+            notesPt: notes,
+            notesEn: notes,
+            source: "user",
+          }),
+        });
+        if (res.ok) {
+          await onSaved();
+          onClose();
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!editStop) return;
+    setSaving(true);
+    try {
+      await fetch(`/api/trips/${slug}/stops/${editStop.id}`, {
+        method: "DELETE",
+      });
+      await onSaved();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#101826]/50 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="rumo-scroll max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 shadow-2xl">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
+            {editStop ? t.editStop : t.addStop}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)]"
+            aria-label={t.close}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {!editStop && (
+          <div className="mt-3 flex gap-1.5 rounded-lg bg-[var(--bg-canvas)] p-1">
+            <button
+              type="button"
+              onClick={() => setMode("single")}
+              className={`flex-1 rounded-md py-1.5 text-xs font-semibold ${
+                mode === "single"
+                  ? "bg-white text-[var(--ink-primary)] shadow-2xs"
+                  : "text-[var(--ink-secondary)]"
+              }`}
+            >
+              {t.addStop}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("batch")}
+              className={`flex-1 rounded-md py-1.5 text-xs font-semibold ${
+                mode === "batch"
+                  ? "bg-white text-[var(--ink-primary)] shadow-2xs"
+                  : "text-[var(--ink-secondary)]"
+              }`}
+            >
+              {t.batchImport}
+            </button>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+          {mode === "batch" && !editStop ? (
+            <>
+              <select
+                value={dayId}
+                onChange={(e) => setDayId(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+              >
+                <option value="">{t.unscheduled}</option>
+                {days.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {t.day} {d.dayIndex} · {d.date}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                rows={5}
+                value={batchText}
+                onChange={(e) => setBatchText(e.target.value)}
+                placeholder={t.batchPlaceholder}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+              />
+            </>
+          ) : (
+            <>
+              <div className="relative">
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t.searchPlacesPlaceholder}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+                />
+                {searchHits.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full z-20 mt-1 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-white shadow-lg">
+                    {searchHits.map((h, i) => (
+                      <button
+                        key={`${h.lat}-${h.lng}-${i}`}
+                        type="button"
+                        onClick={() => {
+                          setName(h.name);
+                          setAddress(h.address);
+                          setLat(h.lat);
+                          setLng(h.lng);
+                          setSearchHits([]);
+                        }}
+                        className="flex w-full items-start gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--bg-canvas)]"
+                      >
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                        <span>
+                          <strong className="block font-semibold text-[var(--ink-primary)]">
+                            {h.name}
+                          </strong>
+                          <span className="text-[11px] text-[var(--ink-secondary)]">
+                            {h.address}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Address"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+              />
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={dayId}
+                  onChange={(e) => setDayId(e.target.value)}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                >
+                  <option value="">{t.unscheduled}</option>
+                  {days.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {t.day} {d.dayIndex} · {d.date.slice(5)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                >
+                  <option value="palace">Palace / Landmark</option>
+                  <option value="museum">Museum</option>
+                  <option value="market">Market</option>
+                  <option value="food">Food / Café</option>
+                  <option value="church">Church</option>
+                  <option value="event">Event</option>
+                  <option value="shop">Shop</option>
+                  <option value="park">Park</option>
+                  <option value="transit">Transit</option>
+                  <option value="stay">Stay</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <input
+                  type="time"
+                  value={plannedStart}
+                  onChange={(e) => setPlannedStart(e.target.value)}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                />
+                <input
+                  type="time"
+                  value={plannedEnd}
+                  onChange={(e) => setPlannedEnd(e.target.value)}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                />
+                <input
+                  type="number"
+                  min={15}
+                  max={360}
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={bookingStatus}
+                  onChange={(e) => setBookingStatus(e.target.value)}
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)]"
+                >
+                  <option value="free">{t.bookingFree}</option>
+                  <option value="on_site">{t.bookingOnSite}</option>
+                  <option value="recommended_online">{t.bookingRecommended}</option>
+                  <option value="required_online">{t.bookingRequired}</option>
+                </select>
+                <input
+                  type="text"
+                  value={priceInfo}
+                  onChange={(e) => setPriceInfo(e.target.value)}
+                  placeholder="Price / ticket info"
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--ink-primary)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-4 py-1 text-xs font-medium text-[var(--ink-primary)]">
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={isLocked}
+                    onChange={(e) => setIsLocked(e.target.checked)}
+                    className="rounded border-[var(--border-hairline)]"
+                  />
+                  {t.lockTime}
+                </label>
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={isIndoor}
+                    onChange={(e) => setIsIndoor(e.target.checked)}
+                    className="rounded border-[var(--border-hairline)]"
+                  />
+                  {t.indoor}
+                </label>
+              </div>
+
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={t.noteLabel}
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--ink-primary)] outline-none focus:border-[#0F172A] focus:bg-white"
+              />
+            </>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            {editStop ? (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={saving}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#FECDD3] bg-[#FFF1F2] px-3 py-2 text-xs font-semibold text-[#E11D48] hover:bg-[#FFE4E6]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t.deleteStop}
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-[var(--border-hairline)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {editStop
+                  ? t.saveChanges
+                  : mode === "batch"
+                  ? t.importPlaces
+                  : t.addStop}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
