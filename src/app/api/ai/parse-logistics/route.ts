@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { transportLegs, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
-import { runBonsaiJob } from "@/lib/bonsai";
+import { runAiJob } from "@/lib/ai";
 
 const parseSchema = z.object({
   rawText: z.string().min(8).max(4000),
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const { jobId, data } = await runBonsaiJob<ParsedLogistics>({
+    const { jobId, data } = await runAiJob<ParsedLogistics>({
       tripId,
       jobType: "parse_flight",
       schemaName: "parsed_transport_legs",

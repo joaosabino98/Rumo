@@ -34,33 +34,43 @@ export async function searchPhotonPlaces(params: {
   centerLng?: number;
   limit?: number;
 }): Promise<GeocodedPlace[]> {
-  ensureSchema();
   const q = params.query.trim();
   if (!q) return [];
+
+  try {
+    ensureSchema();
+  } catch {
+    // Allow geocoding in stateless environments without writable SQLite
+  }
 
   const limit = Math.min(params.limit ?? 6, 10);
   const latKey = params.centerLat ? params.centerLat.toFixed(2) : "none";
   const lngKey = params.centerLng ? params.centerLng.toFixed(2) : "none";
   const cacheKey = `${q.toLowerCase()}|${latKey}|${lngKey}|${limit}`;
 
-  const cached = await db
-    .select()
-    .from(geocodeCache)
-    .where(eq(geocodeCache.queryKey, cacheKey))
-    .limit(1);
+  try {
+    const cached = await db
+      .select()
+      .from(geocodeCache)
+      .where(eq(geocodeCache.queryKey, cacheKey))
+      .limit(1);
 
-  if (cached.length > 0) {
-    const ageMs = Date.now() - new Date(cached[0].fetchedAt).getTime();
-    if (ageMs < 1000 * 60 * 60 * 24 * 14) {
-      try {
+    if (cached.length > 0) {
+      const ageMs = Date.now() - new Date(cached[0].fetchedAt).getTime();
+      if (ageMs < 1000 * 60 * 60 * 24 * 14) {
         return JSON.parse(cached[0].resultsJson) as GeocodedPlace[];
-      } catch {
-        // continue to live query
       }
     }
+  } catch {
+    // continue to live query if local SQLite cache is unavailable
   }
 
-  const url = new URL("https://photon.komoot.io/api/");
+  const geocodeEndpoint = (
+    process.env.GEOCODER_BASE_URL ||
+    process.env.PHOTON_BASE_URL ||
+    "https://photon.komoot.io/api/"
+  ).trim();
+  const url = new URL(geocodeEndpoint);
   url.searchParams.set("q", q);
   url.searchParams.set("limit", String(limit));
   if (params.centerLat !== undefined && params.centerLng !== undefined) {
@@ -109,20 +119,24 @@ export async function searchPhotonPlaces(params: {
       });
     }
 
-    await db
-      .insert(geocodeCache)
-      .values({
-        queryKey: cacheKey,
-        resultsJson: JSON.stringify(results),
-        fetchedAt: new Date().toISOString(),
-      })
-      .onConflictDoUpdate({
-        target: geocodeCache.queryKey,
-        set: {
+    try {
+      await db
+        .insert(geocodeCache)
+        .values({
+          queryKey: cacheKey,
           resultsJson: JSON.stringify(results),
           fetchedAt: new Date().toISOString(),
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: geocodeCache.queryKey,
+          set: {
+            resultsJson: JSON.stringify(results),
+            fetchedAt: new Date().toISOString(),
+          },
+        });
+    } catch {
+      // Ignore cache persistence errors in read-only runtimes
+    }
 
     return results;
   } catch {

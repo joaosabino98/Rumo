@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   Compass,
@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import type { DayRow } from "@/lib/types";
+import type { DayRow, StopRow } from "@/lib/types";
 import { formatDistance } from "@/lib/geo";
 import { pickLocale, type Dict, type Locale } from "@/lib/i18n";
 import { VIENNA_GALLERY, getStopEditorialMedia } from "@/lib/media";
@@ -40,7 +40,9 @@ interface DiscoverCandidate {
 interface DiscoverAiPanelProps {
   slug: string;
   tripId: string;
+  destinationName: string;
   days: DayRow[];
+  stops?: StopRow[];
   isOrganizer: boolean;
   locale: Locale;
   t: Dict;
@@ -48,10 +50,56 @@ interface DiscoverAiPanelProps {
   onRefresh: () => Promise<void>;
 }
 
+const PT_CITY_LABELS: Record<string, string> = {
+  vienna: "Viena",
+  wien: "Viena",
+  lisbon: "Lisboa",
+  london: "Londres",
+  rome: "Roma",
+  munich: "Munique",
+  prague: "Praga",
+  brussels: "Bruxelas",
+  geneva: "Genebra",
+  venice: "Veneza",
+  florence: "Florença",
+  milan: "Milão",
+  seville: "Sevilha",
+  copenhagen: "Copenhaga",
+  stockholm: "Estocolmo",
+  warsaw: "Varsóvia",
+  athens: "Atenas",
+  tokyo: "Tóquio",
+  kyoto: "Quioto",
+};
+
+function isViennaDestination(destinationName: string): boolean {
+  const lower = destinationName.toLowerCase();
+  return (
+    lower.includes("vienna") ||
+    lower.includes("viena") ||
+    lower.includes("wien")
+  );
+}
+
+function formatDestinationCity(
+  destinationName: string,
+  locale: Locale
+): string {
+  const primary = destinationName.split(",")[0]?.trim() || "";
+  if (!primary) return "";
+  if (locale === "pt-PT") {
+    const mapped = PT_CITY_LABELS[primary.toLowerCase()];
+    if (mapped) return mapped;
+  }
+  return primary;
+}
+
 export function DiscoverAiPanel({
   slug,
   tripId,
+  destinationName,
   days,
+  stops = [],
   isOrganizer,
   locale,
   t,
@@ -68,6 +116,50 @@ export function DiscoverAiPanel({
     online: boolean;
     queue: { running: boolean; queuedCount: number };
   } | null>(null);
+
+  const cityLabel = useMemo(
+    () => formatDestinationCity(destinationName, locale),
+    [destinationName, locale]
+  );
+  const hasViennaEditorialMedia = useMemo(
+    () => isViennaDestination(destinationName),
+    [destinationName]
+  );
+
+  const promptIdeas = useMemo(() => {
+    const anchorStop = stops.find(
+      (s) =>
+        s.dayId !== null &&
+        s.category !== "transit" &&
+        s.category !== "stay" &&
+        s.name.length <= 42
+    );
+    const shortAnchor = anchorStop
+      ? anchorStop.name.split(/[:(–—-]/)[0]?.trim()
+      : null;
+
+    if (locale === "pt-PT") {
+      return [
+        shortAnchor
+          ? `Cafés acolhedores e pastelarias perto de ${shortAnchor}`
+          : cityLabel
+          ? `Cafés históricos e pastelarias tradicionais em ${cityLabel}`
+          : "Cafés históricos e pastelarias locais perto do percurso",
+        "Museus, galerias ou espaços interiores abrigados",
+        "Mercados locais ou recantos menos turísticos ao fim da tarde",
+      ];
+    }
+
+    return [
+      shortAnchor
+        ? `Warm neighborhood cafés and bakeries near ${shortAnchor}`
+        : cityLabel
+        ? `Historic cafés and local bakeries in ${cityLabel}`
+        : "Warm historic cafés and bakeries along the route",
+      "Sheltered museums, galleries, and architectural gems",
+      "Quiet neighborhood markets or evening spots after dusk",
+    ];
+  }, [stops, locale, cityLabel]);
 
   async function fetchStatus() {
     try {
@@ -163,33 +255,26 @@ export function DiscoverAiPanel({
     }
   }
 
-  const promptIdeas =
-    locale === "pt-PT"
-      ? [
-          "Cafés vienenses quentes perto do Belvedere",
-          "Palácios barrocos ou museus abrigados do frio",
-          "Mercados de Natal menos turísticos ao fim da tarde",
-        ]
-      : [
-          "Warm historic Viennese cafés near Belvedere",
-          "Sheltered Baroque palaces and winter museums",
-          "Quiet neighborhood Advent markets after dusk",
-        ];
-
   return (
     <div className="space-y-8">
       {/* Editorial Discovery Banner */}
       <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-night)] p-7 text-white sm:p-10">
-        <img
-          src={VIENNA_GALLERY.spittelbergTwilight.src}
-          alt={
-            locale === "pt-PT"
-              ? VIENNA_GALLERY.spittelbergTwilight.altPt
-              : VIENNA_GALLERY.spittelbergTwilight.altEn
-          }
-          className="absolute inset-0 h-full w-full object-cover opacity-35"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/95 via-[#101826]/80 to-[#101826]/50" />
+        {hasViennaEditorialMedia ? (
+          <>
+            <img
+              src={VIENNA_GALLERY.spittelbergTwilight.src}
+              alt={
+                locale === "pt-PT"
+                  ? VIENNA_GALLERY.spittelbergTwilight.altPt
+                  : VIENNA_GALLERY.spittelbergTwilight.altEn
+              }
+              className="absolute inset-0 h-full w-full object-cover opacity-35"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/95 via-[#101826]/80 to-[#101826]/50" />
+          </>
+        ) : (
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(230,194,122,0.18),transparent_55%),linear-gradient(135deg,#101826_0%,#192338_100%)]" />
+        )}
 
         <div className="relative z-10 max-w-2xl">
           <div className="flex flex-wrap items-center gap-3 text-xs text-white/75">
@@ -218,9 +303,13 @@ export function DiscoverAiPanel({
           </div>
 
           <h2 className="mt-3 font-display text-3xl font-medium text-white sm:text-4xl">
-            {locale === "pt-PT"
-              ? "Descobrir novos recantos em Viena"
-              : "Discover new corners of Vienna"}
+            {cityLabel
+              ? locale === "pt-PT"
+                ? `Descobrir novos recantos em ${cityLabel}`
+                : `Discover new corners of ${cityLabel}`
+              : locale === "pt-PT"
+              ? "Descobrir novos recantos"
+              : "Discover new corners"}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
@@ -299,8 +388,8 @@ export function DiscoverAiPanel({
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
               <span className="text-xs text-[var(--ink-secondary)]">
                 {locale === "pt-PT"
-                  ? "Moradas confirmadas no mapa e ordenadas pela proximidade a pé ou de metro/elétrico."
-                  : "Addresses verified on the map and matched by walking distance or metro/tram access."}
+                  ? "Moradas confirmadas no mapa e ordenadas pela proximidade a pé ou de transportes públicos."
+                  : "Addresses verified on the map and matched by walking distance or public transit access."}
               </span>
               <button
                 type="button"
@@ -319,12 +408,14 @@ export function DiscoverAiPanel({
               {candidates.map((c) => {
                 const isAdded = addedNames.has(c.name);
                 const bestDay = days.find((d) => d.id === c.bestFit.dayId);
-                const previewMedia = getStopEditorialMedia({
-                  id: "candidate",
-                  name: c.name,
-                  category: c.category,
-                  address: c.address,
-                });
+                const previewMedia = hasViennaEditorialMedia
+                  ? getStopEditorialMedia({
+                      id: "candidate",
+                      name: c.name,
+                      category: c.category,
+                      address: c.address,
+                    })
+                  : null;
 
                 return (
                   <article

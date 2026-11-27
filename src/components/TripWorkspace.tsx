@@ -2112,7 +2112,9 @@ export function TripWorkspace({
             <DiscoverAiPanel
               slug={data.trip.slug}
               tripId={data.trip.id}
+              destinationName={data.trip.destinationName}
               days={data.days}
+              stops={data.stops}
               isOrganizer={data.isOrganizer}
               locale={locale}
               t={t}

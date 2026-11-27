@@ -13,7 +13,7 @@ import {
   weatherCache,
 } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
-import { runBonsaiJob } from "@/lib/bonsai";
+import { runAiJob } from "@/lib/ai";
 import { kMeansClusters } from "@/lib/geo";
 
 interface DichotomySide {
@@ -91,7 +91,7 @@ export async function POST(
   );
 
   try {
-    const { jobId, data } = await runBonsaiJob<FullPlanOutput>({
+    const { jobId, data } = await runAiJob<FullPlanOutput>({
       tripId: trip.id,
       jobType: "full_plan",
       schemaName: "full_trip_plan",

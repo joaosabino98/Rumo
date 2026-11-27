@@ -11,7 +11,7 @@ import {
   weatherCache,
 } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
-import { runBonsaiJob } from "@/lib/bonsai";
+import { runAiJob } from "@/lib/ai";
 
 const reoptSchema = z.object({
   dayId: z.string().min(1),
@@ -115,7 +115,7 @@ export async function POST(
     .map((s) => `${s.name} (${s.category}, €${s.estimatedCostEur})`);
 
   try {
-    const { jobId, data } = await runBonsaiJob<ReoptimizeOutput>({
+    const { jobId, data } = await runAiJob<ReoptimizeOutput>({
       tripId: trip.id,
       jobType: "reoptimize_day",
       schemaName: "single_day_reoptimization",

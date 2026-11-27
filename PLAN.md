@@ -1,6 +1,22 @@
 # Rumo — Product & Technical Specification
 
-**Rumo** is a bilingual (`pt-PT` and `en`), offline-capable Progressive Web App (PWA) for collaborative group trip planning and on-the-ground daily navigation. It combines deterministic spatial clustering and live weather data with a local Large Language Model (`Ternary-Bonsai-2.5-27B`) running on macOS, exposed securely over HTTPS via Tailscale Funnel.
+**Rumo** is a multi-trip, destination-agnostic, offline-capable Progressive Web App (PWA) for collaborative group trip planning and on-the-ground daily navigation. It combines spatial route grouping and live weather data with a model- and runtime-agnostic AI layer (supporting **Gemini Neon** via the Gemini Interactions API as well as any cloud or local OpenAI-compatible endpoint).
+
+---
+
+## 0. Core Architectural Invariants
+
+1. **Destination- & Trip-Agnostic Design**
+   - Rumo is a **generic multi-trip application**, never a single-trip or single-city microsite. Any trip-specific dataset (such as [VIENNA_2026.md](VIENNA_2026.md), `src/db/seed.ts`, and `public/images/vienna/`) exists strictly as seed data for one trip record.
+   - Components (`HomeExperience`, `TripWorkspace`, `DiscoverAiPanel`, `GroupBoard`, `PassesDrawer`, `AddStopModal`), API routes, and AI prompts must derive all copy, coordinates, dates, traveler rosters, transit notes, and media from database records rather than hardcoding Vienna landmarks, traveler names, or Vienna fallback photos onto other trips.
+   - **Media & Place Imagery:** Stop, suggestion, and chapter imagery must be trip-scoped or place-resolved (e.g., per-stop/per-suggestion `imageUrl` fetched from place/commons APIs or uploaded per trip), degrading cleanly to typographic card layouts when a place has no verified photo rather than showing unrelated stock images from another city.
+2. **Extensible, Destination-Neutral Localization**
+   - Do not hardcode destination names inside UI translation strings or rely on static per-venue translation maps in code.
+   - Keep UI dictionaries parameterized and avoid cementing rigid locale assumptions that prevent supporting additional trip locales or single-locale trips in the future. Always preserve authentic local spelling for venue names, squares, and transit stations so labels match physical street signage.
+3. **Model- & Runtime-Agnostic AI**
+   - AI features (`discover_places`, `reoptimize_day`, `full_plan`, `parse_flight`) must work identically regardless of where Rumo is hosted (local machine, container, VPS, or cloud) and regardless of model provider (`GEMINI_API_KEY` with `gemini-4-neon` over the Gemini Interactions API, or any remote/local OpenAI-compatible `/v1/chat/completions` server).
+4. **Plain, Non-Technical User Interface Language**
+   - Never expose internal data structures, algorithmic concepts, model names/IDs, ports, or third-party infrastructure terms in user-facing UI copy (see [.agents/rules/ui-language.md](.agents/rules/ui-language.md)).
 
 ---
 
@@ -10,8 +26,8 @@
    - Captures group size, arrival/departure windows (entered directly as dates/times, flight numbers, or parsed from raw booking text via the local LLM), and accommodation details (`Stay`).
    - Uses the accommodation address as the daily departure and return anchor, factoring in check-in mode and arrival/departure luggage logistics.
 2. **Place Collection & Real-Time AI Discovery**
-   - **Manual & Batch Entry:** Organizers search places via live geocoding autocomplete (Photon / OpenStreetMap) or paste multi-line lists of places with custom notes and constraints.
-   - **Real-Time AI Discovery:** Organizers query the backend in natural language during initial planning or on an active itinerary (for example, *"historic palaces with royal carriages"* or *"warm traditional cafés near afternoon stops"*). The backend queries Bonsai 2.5 27B, verifies every candidate via Photon geocoding for valid coordinates, calculates proximity to existing day clusters, and returns actionable cards indicating the best-fit day/cluster with a one-tap **Add to Day** button.
+   - **Manual & Batch Entry:** Organizers search places via live geocoding autocomplete (OpenStreetMap / Photon, configurable via `GEOCODER_BASE_URL`) or paste multi-line lists of places with custom notes and constraints.
+   - **Real-Time AI Discovery:** Organizers query the backend in natural language during initial planning or on an active itinerary (for example, *"sheltered museums or galleries"* or *"warm historic cafés near afternoon stops"*). The backend queries the configured AI provider (`src/lib/ai.ts`), verifies candidates in parallel via geocoding (with destination-bounded coordinate fallback), calculates proximity to existing daily zones/stops, and returns actionable cards indicating the closest day with a one-tap **Add to Day** button.
 3. **Spatial Clustering & Time-Slotted Scheduling**
    - Groups stops into coherent geographic clusters aligned with transit corridors and walking radii.
    - Schedules stops into realistic daily timelines accounting for opening hours, weekday closures, sunset times (prioritizing indoor venues during cold/wet hours and illuminated outdoor experiences after dusk), group size pacing, and locked time anchors (`isLocked`).
@@ -29,8 +45,8 @@
    - Generates a shareable link (`/t/[shareSlug]`) granting instant read and offline access to all travelers without account creation.
    - Prompts travelers for a lightweight display name on their first interaction (stored locally on their device) to post new ideas on the **Group Suggestions Board** and upvote peers' suggestions using a clean typographic counter with contributor initials (`+4 · MM, JS`).
    - Protects trip creation, itinerary edits, suggestion approval, and all local LLM calls behind an organizer PIN (`ADMIN_PIN` plus optional per-trip PIN).
-7. **Bilingual Experience (`pt-PT` & `en`)**
-   - Supports **European Portuguese (`pt-PT`)** and **English (`en`)** across the entire UI and AI-generated content.
+7. **Localization & Internationalization**
+   - Currently ships with `pt-PT` and `en` UI dictionaries, designed to remain destination-neutral and extensible to additional locales without hardcoding city names or static venue-name lookup tables in code.
    - Preserves authentic local spelling for venue names, squares, and transit stations so labels match physical street signage at the destination.
 8. **Offline-First PWA**
    - Installs to iOS and Android home screens via Web App Manifest and caches the application shell plus the latest synced trip and weather payloads in IndexedDB / Cache Storage for instant underground or airplane access.
@@ -118,13 +134,15 @@ Rumo's visual identity draws inspiration from **European railway departure board
   - **Map Rendering:** `MapLibre GL JS` with OpenFreeMap vector tiles (no API key required).
   - **Geocoding & Place Search:** Photon API (`photon.komoot.io`) biased toward the trip destination's bounding box, cached locally in SQLite.
 - **Weather Service:** Open-Meteo Forecast API (`api.open-meteo.com`), refreshed every 2 hours on the server and persisted in SQLite + client IndexedDB.
-- **Local AI Engine:**
-  - **Runtime:** `/Users/joasabino/.local/bin/bonsai-serve` (`llama-server` serving `Ternary-Bonsai-2.5-27B-PQ2_0-mtp` on `127.0.0.1:8080` with `BONSAI_CTX=32768` and `-np 1`).
-  - **Queue & Structured Output:** Because `bonsai-serve` runs a single parallel slot (`-np 1`), Rumo routes all LLM calls through an in-process **FIFO execution queue** (`concurrency = 1`) using OpenAI-compatible `/v1/chat/completions` with strict `json_schema` response formatting, explicit `max_tokens` caps, and live status polling/SSE so clients always see queue progress.
+- **AI Provider Layer (`src/lib/ai.ts`):**
+  - **Cloud Gemini API (Default when `GEMINI_API_KEY` is set):** Uses the GA **Gemini Interactions API** (`POST /v1/interactions`) defaulting to **Gemini Neon** (`gemini-4-neon`) with configurable `thinking_level` and strict JSON Schema `response_format`, executing concurrently (`concurrency = 6`).
+  - **OpenAI-Compatible Endpoints (Remote or Local):** Supports any remote provider (OpenRouter, OpenAI, vLLM) or local single-GPU server (`AI_BASE_URL` / `BONSAI_BASE_URL`, automatically serialized at `concurrency = 1` on loopback hosts) with `json_schema` and automatic `json_object` fallback.
 
 ---
 
 ## 4. Data Model (SQLite / Drizzle)
+
+> **Multi-Trip & Media Evolution Note:** Remaining Vienna-specific assumptions in legacy UI sections (such as static `VIENNA_GALLERY` fallbacks in `src/lib/media.ts`, hardcoded `GROUP_TRAVELERS` chips, and two-column `*Pt`/`*En` content fields) are slated to transition to trip-scoped database fields (`imageUrl` on `trips`, `days`, `stops`, and `group_suggestions`; per-trip `trip_travelers`; and locale-keyed content maps).
 
 - **`trips`**: `id`, `slug` (unguessable share slug, e.g. `dest-2026-x9k2`), `title`, `destinationName`, `centerLat`, `centerLng`, `countryCode`, `timezone`, `travelerCount`, `startDate`, `endDate`, `defaultLocale` (`pt-PT` | `en`), `organizerPinHash` (optional per-trip PIN), `createdAt`, `updatedAt`.
 - **`stays`**: `id`, `tripId`, `name`, `address`, `lat`, `lng`, `checkInNote`, `luggageStrategyNote`, `startDate`, `endDate`.
@@ -141,25 +159,25 @@ Rumo's visual identity draws inspiration from **European railway departure board
 
 ---
 
-## 5. AI Workflows (`Ternary-Bonsai-2.5-27B`)
+## 5. AI Workflows (`src/lib/ai.ts`)
 
-All AI endpoints require a valid Organizer session cookie (unlocked via `ADMIN_PIN` or the trip's `organizerPin`).
+All AI endpoints require a valid Organizer session cookie (unlocked via `ADMIN_PIN` or the trip's `organizerPin`) and run through the provider-agnostic `runAiJob` abstraction.
 
 1. **Real-Time Place Discovery (`POST /api/trips/[slug]/ai/discover`)**
-   - **Input:** Natural-language prompt (e.g., *"palaces with royal carriages"*), active `locale`, trip destination coordinates, and existing stop names (to prevent duplicates).
+   - **Input:** Natural-language prompt (e.g., *"sheltered museums or historic cafés"*), active `locale`, trip destination coordinates, and existing stop names (to prevent duplicates).
    - **Process:**
-     1. Bonsai generates 3–5 structured candidates (`name`, `searchQuery`, `category`, `isIndoor`, `estimatedDurationMinutes`, `whyItFits`, `ticketTip`).
-     2. Backend queries Photon within a bounding box around the destination for each candidate, keeping verified matches with real `(lat, lng)` coordinates.
-     3. Backend calculates Haversine/walking distance from each verified candidate to every existing day's cluster centroids and Stay, tagging the closest match (e.g., *"Best fit: Day 2 · Cluster West (350m away)"*).
-   - **Output:** Verified candidate cards ready for one-tap insertion into the suggested day or candidate pool.
+     1. The configured model generates 3–5 structured candidates (`name`, `searchQuery`, `addressHint`, `lat`, `lng`, `category`, `isIndoor`, `estimatedDurationMinutes`, `whyItFits`, `ticketTip`).
+     2. Backend verifies candidates in parallel via geocoding within a bounding box around the destination (with destination-bounded coordinate fallback if the geocoder misses a niche venue).
+     3. Backend calculates Haversine distance from each verified candidate to daily zone/stop centroids and Stay, tagging the closest match.
+   - **Output:** Verified candidate cards ready for one-tap insertion into the suggested day or optional places.
 
 2. **Single-Day Re-optimization (`POST /api/trips/[slug]/ai/reoptimize-day`)**
    - **Input:** Selected `dayId`, list of stops on that day (marking `isLocked: true` stops as immovable constraints), day weather forecast + sunset time, weekday name, and Stay coordinates.
-   - **Process:** Bonsai re-sequences unlocked stops to minimize backtracking, respects opening windows and dusk transitions, updates `plannedStart`/`plannedEnd`, and flags any scheduling conflicts.
+   - **Process:** Re-sequences unlocked stops to minimize backtracking, respects opening windows and dusk transitions, updates `plannedStart`/`plannedEnd`, and flags any scheduling conflicts.
 
 3. **Full Trip Plan Generation (`POST /api/trips/[slug]/ai/generate-plan`)**
-   - **Input:** Traveler count, arrival/departure legs, Stay coordinates, candidate stops + user notes, Open-Meteo multi-day forecast, and pre-computed spatial K-Means clusters.
-   - **Process:** Runs asynchronously via `ai_jobs` queue. Bonsai assigns clusters to days respecting weekday closures, proposes 3–6 high-value missing landmarks/markets nearby, generates pass comparisons, creates logistics/weather alerts, and outputs bilingual (`pt-PT` and `en`) summaries.
+   - **Input:** Traveler count, arrival/departure legs, Stay coordinates, candidate stops + user notes, Open-Meteo multi-day forecast, and pre-computed spatial clusters.
+   - **Process:** Assigns stops to days respecting weekday closures and locked anchors, generates contrasting parallel route options (`a` vs `b`) where appropriate, creates logistics/weather alerts, and outputs localized day summaries.
 
 4. **Flight / Booking Text Parser (`POST /api/ai/parse-logistics`)**
    - Extracts flight codes, departure/arrival timestamps, and terminals from pasted confirmation text into structured `transport_legs` fields.

@@ -1,28 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="/Users/joasabino/Documents/Dev/rumo"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LAUNCH_AGENTS_DIR="${HOME}/Library/LaunchAgents"
 BONSAI_PLIST="com.rumo.bonsai.plist"
 WEB_PLIST="com.rumo.web.plist"
 CF_PLIST="com.rumo.cloudflared.plist"
 
-echo "==> Rumo Trip Mode: starting local services and Cloudflare Tunnel"
+echo "==> Rumo Trip Mode: starting services and Cloudflare Tunnel"
 
 mkdir -p "${LAUNCH_AGENTS_DIR}" "${PROJECT_DIR}/data"
 
-cp "${PROJECT_DIR}/deploy/${BONSAI_PLIST}" "${LAUNCH_AGENTS_DIR}/${BONSAI_PLIST}"
+# Detect whether a cloud / remote AI provider is configured in environment or .env.local
+ENV_FILE="${PROJECT_DIR}/.env.local"
+HAS_REMOTE_AI=0
+if [[ -n "${GEMINI_API_KEY:-}" || -n "${GOOGLE_API_KEY:-}" || -n "${DISCOVER_AI_API_KEY:-}" ]]; then
+  HAS_REMOTE_AI=1
+elif [[ -f "${ENV_FILE}" ]] && grep -Eq '^(GEMINI_API_KEY|GOOGLE_API_KEY|DISCOVER_AI_API_KEY)=.+|^AI_PROVIDER=(gemini|google|openai)' "${ENV_FILE}"; then
+  HAS_REMOTE_AI=1
+fi
+
+# 1. Local AI server (only when no remote/cloud AI key is configured)
+if [[ "${HAS_REMOTE_AI}" -eq 1 ]]; then
+  launchctl bootout "gui/$(id -u)/com.rumo.bonsai" 2>/dev/null || true
+  echo "==> Cloud AI credentials detected — skipping local model daemon."
+elif [[ -f "${PROJECT_DIR}/deploy/${BONSAI_PLIST}" ]]; then
+  cp "${PROJECT_DIR}/deploy/${BONSAI_PLIST}" "${LAUNCH_AGENTS_DIR}/${BONSAI_PLIST}"
+  launchctl bootout "gui/$(id -u)/com.rumo.bonsai" 2>/dev/null || true
+  if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+    echo "==> Local AI server already online on 127.0.0.1:8080."
+  else
+    launchctl bootstrap "gui/$(id -u)" "${LAUNCH_AGENTS_DIR}/${BONSAI_PLIST}"
+    echo "==> Started com.rumo.bonsai via launchd."
+  fi
+fi
+
 cp "${PROJECT_DIR}/deploy/${WEB_PLIST}" "${LAUNCH_AGENTS_DIR}/${WEB_PLIST}"
 cp "${PROJECT_DIR}/deploy/${CF_PLIST}" "${LAUNCH_AGENTS_DIR}/${CF_PLIST}"
-
-# 1. Bonsai 27B (127.0.0.1:8080)
-launchctl bootout "gui/$(id -u)/com.rumo.bonsai" 2>/dev/null || true
-if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
-  echo "==> Bonsai 27B already online on 127.0.0.1:8080."
-else
-  launchctl bootstrap "gui/$(id -u)" "${LAUNCH_AGENTS_DIR}/${BONSAI_PLIST}"
-  echo "==> Started com.rumo.bonsai via launchd."
-fi
 
 # 2. Rumo Web Server (0.0.0.0:3000)
 if curl -fsS http://127.0.0.1:3000/api/trips >/dev/null 2>&1; then

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { clusters, days, stays, stops, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
-import { runBonsaiJob } from "@/lib/bonsai";
+import { runAiJob } from "@/lib/ai";
 import { searchPhotonPlaces } from "@/lib/photon";
 import { haversineMeters } from "@/lib/geo";
 
@@ -13,10 +13,13 @@ const discoverSchema = z.object({
   locale: z.enum(["pt-PT", "en"]).default("pt-PT"),
 });
 
-interface BonsaiDiscoveryResult {
+interface PlaceDiscoveryResult {
   candidates: {
     name: string;
     searchQuery: string;
+    addressHint: string;
+    lat: number;
+    lng: number;
     category:
       | "museum"
       | "palace"
@@ -35,16 +38,32 @@ interface BonsaiDiscoveryResult {
   }[];
 }
 
+interface DayZoneAnchor {
+  dayId: string | null;
+  dayIndex: number | null;
+  namePt: string;
+  nameEn: string;
+  lat: number;
+  lng: number;
+}
+
 export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
-    return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Organizer PIN required" },
+      { status: 401 }
+    );
   }
 
-  const [trip] = await db.select().from(trips).where(eq(trips.slug, slug)).limit(1);
+  const [trip] = await db
+    .select()
+    .from(trips)
+    .where(eq(trips.slug, slug))
+    .limit(1);
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
@@ -64,18 +83,51 @@ export async function POST(
 
   const existingNames = tripStops.map((s) => s.name).join(", ");
 
+  // Build daily anchors from explicit neighborhood rows, or derive dynamically from scheduled stops
+  const dayAnchors: DayZoneAnchor[] =
+    tripClusters.length > 0
+      ? tripClusters.map((cl) => {
+          const matchingDay = tripDays.find((day) => day.id === cl.dayId);
+          return {
+            dayId: cl.dayId,
+            dayIndex: matchingDay?.dayIndex ?? null,
+            namePt: cl.namePt,
+            nameEn: cl.nameEn,
+            lat: cl.centroidLat,
+            lng: cl.centroidLng,
+          };
+        })
+      : tripDays.flatMap((day) => {
+          const dayStops = tripStops.filter((s) => s.dayId === day.id);
+          if (dayStops.length === 0) return [];
+          const lat =
+            dayStops.reduce((sum, s) => sum + s.lat, 0) / dayStops.length;
+          const lng =
+            dayStops.reduce((sum, s) => sum + s.lng, 0) / dayStops.length;
+          return [
+            {
+              dayId: day.id,
+              dayIndex: day.dayIndex,
+              namePt: day.titlePt,
+              nameEn: day.titleEn,
+              lat,
+              lng,
+            },
+          ];
+        });
+
   try {
-    const { jobId, data } = await runBonsaiJob<BonsaiDiscoveryResult>({
+    const { jobId, data } = await runAiJob<PlaceDiscoveryResult>({
       tripId: trip.id,
       jobType: "discover_places",
       schemaName: "place_discovery_candidates",
-      maxTokens: 1400,
+      maxTokens: 1600,
       temperature: 0.4,
       systemPrompt:
-        "You are Rumo's local travel scout. Suggest 3 to 5 real, specific places in the trip destination matching the organizer's request. Prioritize places easily reachable by public transit (metro, tram, bus, train) or within a 1 km walk of the group's daily areas. Keep authentic local venue names. Never use internal terms like 'cluster' or 'pool' in explanations. Provide concise bilingual explanations (pt-PT and en).",
+        "You are Rumo's local travel scout. Suggest 3 to 5 real, specific places in the trip destination matching the organizer's request. Prioritize places easily reachable by public transit (metro, tram, bus, train) or within a 1 km walk of the group's daily areas. Keep authentic local venue names and accurate street addresses and WGS84 coordinates. Never use internal technical terms in explanations. Provide concise bilingual explanations (pt-PT and en).",
       userPrompt: `Destination: ${trip.destinationName} (${trip.centerLat}, ${trip.centerLng})
 Dates: ${trip.startDate} to ${trip.endDate} · Group size: ${trip.travelerCount}
-Existing itinerary stops (do not duplicate): ${existingNames}
+Existing itinerary stops (do not duplicate): ${existingNames || "none"}
 Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
       jsonSchema: {
         type: "object",
@@ -84,14 +136,15 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
         properties: {
           candidates: {
             type: "array",
-            minItems: 1,
-            maxItems: 5,
             items: {
               type: "object",
               additionalProperties: false,
               required: [
                 "name",
                 "searchQuery",
+                "addressHint",
+                "lat",
+                "lng",
                 "category",
                 "isIndoor",
                 "estimatedDurationMinutes",
@@ -103,6 +156,9 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
               properties: {
                 name: { type: "string" },
                 searchQuery: { type: "string" },
+                addressHint: { type: "string" },
+                lat: { type: "number" },
+                lng: { type: "number" },
                 category: {
                   type: "string",
                   enum: [
@@ -130,68 +186,114 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
     });
 
     const stay = tripStays[0] ?? null;
-    const verified = [];
+    const rawCandidates = (data.candidates ?? []).slice(0, 5);
 
-    for (const c of data.candidates) {
-      const hits = await searchPhotonPlaces({
-        query: c.searchQuery || `${c.name} ${trip.destinationName}`,
-        centerLat: trip.centerLat,
-        centerLng: trip.centerLng,
-        limit: 1,
-      });
-      const hit = hits[0];
-      if (!hit) continue;
+    const resolvedCandidates = await Promise.all(
+      rawCandidates.map(async (c) => {
+        const primaryQuery = (c.searchQuery || "").trim();
+        const fallbackQuery = `${c.name} ${trip.destinationName}`.trim();
 
-      // Find closest day cluster
-      let bestDayId: string | null = null;
-      let bestDayIndex: number | null = null;
-      let bestClusterNamePt = "";
-      let bestClusterNameEn = "";
-      let bestDistanceMeters = Infinity;
+        let hit = (
+          await searchPhotonPlaces({
+            query: primaryQuery || fallbackQuery,
+            centerLat: trip.centerLat,
+            centerLng: trip.centerLng,
+            limit: 1,
+          })
+        )[0];
 
-      for (const cl of tripClusters) {
-        const d = haversineMeters(hit.lat, hit.lng, cl.centroidLat, cl.centroidLng);
-        if (d < bestDistanceMeters) {
-          bestDistanceMeters = d;
-          bestDayId = cl.dayId;
-          const matchingDay = tripDays.find((day) => day.id === cl.dayId);
-          bestDayIndex = matchingDay?.dayIndex ?? null;
-          bestClusterNamePt = cl.namePt;
-          bestClusterNameEn = cl.nameEn;
+        if (!hit && primaryQuery && primaryQuery !== fallbackQuery) {
+          hit = (
+            await searchPhotonPlaces({
+              query: fallbackQuery,
+              centerLat: trip.centerLat,
+              centerLng: trip.centerLng,
+              limit: 1,
+            })
+          )[0];
         }
-      }
 
-      const distanceFromStay = stay
-        ? haversineMeters(hit.lat, hit.lng, stay.lat, stay.lng)
-        : null;
+        let resolvedLat: number | null = hit?.lat ?? null;
+        let resolvedLng: number | null = hit?.lng ?? null;
+        let resolvedAddress = hit?.address || c.addressHint || trip.destinationName;
 
-      verified.push({
-        name: c.name,
-        address: hit.address,
-        lat: hit.lat,
-        lng: hit.lng,
-        category: c.category,
-        isIndoor: c.isIndoor,
-        estimatedDurationMinutes: Math.max(20, Math.min(240, c.estimatedDurationMinutes)),
-        whyItFitsPt: c.whyItFitsPt,
-        whyItFitsEn: c.whyItFitsEn,
-        ticketTipPt: c.ticketTipPt,
-        ticketTipEn: c.ticketTipEn,
-        bestFit: {
-          dayId: bestDayId,
-          dayIndex: bestDayIndex,
-          clusterNamePt: bestClusterNamePt,
-          clusterNameEn: bestClusterNameEn,
-          distanceMeters: Number.isFinite(bestDistanceMeters)
-            ? bestDistanceMeters
-            : null,
-          distanceFromStayMeters: distanceFromStay,
-        },
-      });
-    }
+        if (resolvedLat === null || resolvedLng === null) {
+          const hasValidModelCoords =
+            Number.isFinite(c.lat) &&
+            Number.isFinite(c.lng) &&
+            Math.abs(c.lat) <= 90 &&
+            Math.abs(c.lng) <= 180 &&
+            haversineMeters(c.lat, c.lng, trip.centerLat, trip.centerLng) <=
+              50_000;
+
+          if (!hasValidModelCoords) {
+            return null;
+          }
+          resolvedLat = c.lat;
+          resolvedLng = c.lng;
+        }
+
+        let bestDayId: string | null = null;
+        let bestDayIndex: number | null = null;
+        let bestZoneNamePt = "";
+        let bestZoneNameEn = "";
+        let bestDistanceMeters = Infinity;
+
+        for (const anchor of dayAnchors) {
+          const d = haversineMeters(
+            resolvedLat,
+            resolvedLng,
+            anchor.lat,
+            anchor.lng
+          );
+          if (d < bestDistanceMeters) {
+            bestDistanceMeters = d;
+            bestDayId = anchor.dayId;
+            bestDayIndex = anchor.dayIndex;
+            bestZoneNamePt = anchor.namePt;
+            bestZoneNameEn = anchor.nameEn;
+          }
+        }
+
+        const distanceFromStay = stay
+          ? haversineMeters(resolvedLat, resolvedLng, stay.lat, stay.lng)
+          : null;
+
+        return {
+          name: c.name,
+          address: resolvedAddress,
+          lat: resolvedLat,
+          lng: resolvedLng,
+          category: c.category,
+          isIndoor: c.isIndoor,
+          estimatedDurationMinutes: Math.max(
+            20,
+            Math.min(240, c.estimatedDurationMinutes)
+          ),
+          whyItFitsPt: c.whyItFitsPt,
+          whyItFitsEn: c.whyItFitsEn,
+          ticketTipPt: c.ticketTipPt,
+          ticketTipEn: c.ticketTipEn,
+          bestFit: {
+            dayId: bestDayId,
+            dayIndex: bestDayIndex,
+            clusterNamePt: bestZoneNamePt,
+            clusterNameEn: bestZoneNameEn,
+            distanceMeters: Number.isFinite(bestDistanceMeters)
+              ? bestDistanceMeters
+              : null,
+            distanceFromStayMeters: distanceFromStay,
+          },
+        };
+      })
+    );
+
+    const verified = resolvedCandidates.filter(
+      (item): item is NonNullable<typeof item> => item !== null
+    );
 
     return NextResponse.json({ jobId, candidates: verified });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         error:
