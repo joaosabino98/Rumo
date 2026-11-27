@@ -30,6 +30,7 @@ import { VIENNA_GALLERY, localizeVenueName } from "@/lib/media";
 
 interface PassesDrawerProps {
   slug: string;
+  travelerCount: number;
   passes: PassRecommendationRow[];
   itineraryOptions: ItineraryOptionRow[];
   stops: StopRow[];
@@ -43,6 +44,7 @@ interface PassesDrawerProps {
 
 export function PassesDrawer({
   slug,
+  travelerCount,
   passes,
   itineraryOptions,
   stops,
@@ -100,7 +102,7 @@ export function PassesDrawer({
   }
 
   return (
-    <div className="space-y-12">
+    <div className="rumo-fade-up space-y-12">
       {/* Visual Railjet & Arrival Header */}
       <section className="grid overflow-hidden rounded-3xl bg-[var(--bg-night)] text-white lg:grid-cols-12">
         <div className="relative min-h-[240px] lg:col-span-5">
@@ -117,20 +119,18 @@ export function PassesDrawer({
         </div>
 
         <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7 lg:p-10">
-          <p className="text-xs font-medium text-[#E6C27A]">
-            {locale === "pt-PT"
-              ? "Logística de viagem · 9 viajantes"
-              : "Travel logistics · 9 travelers"}
+          <p className="text-xs font-medium tabular-nums text-[#E6C27A]">
+            {travelerCount} {t.travelers}
           </p>
           <h2 className="mt-2 font-display text-3xl font-medium text-white sm:text-4xl">
             {locale === "pt-PT"
-              ? "Voos, estadia em Favoriten e passes por perfil"
-              : "Flights, Favoriten stay & passes by route style"}
+              ? "Voos, estadia e passes da cidade"
+              : "Flights, stay & city passes"}
           </h2>
-          <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-white/80">
+          <p className="mt-2.5 max-w-[52ch] text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
-              ? "Com a linha principal da S-Bahn encerrada, toda a ligação entre o aeroporto, o 4 Beds and More Vienna Apartments e o centro faz-se pelo ÖBB Railjet e pela linha vermelha U1."
-              : "With Vienna's main S-Bahn trunk closed, every connection between the airport, 4 Beds and More Vienna Apartments, and the center runs via the ÖBB Railjet and the red U1 metro."}
+              ? "Ligações de aeroporto, notas de chegada e os passes que compensam em cada ritmo."
+              : "Airport links, arrival notes, and the passes worth buying for each pace."}
           </p>
         </div>
       </section>
@@ -258,17 +258,15 @@ export function PassesDrawer({
       {/* Route Options Cost Summary */}
       {hasParallelOptions && (
         <section className="space-y-5">
-          <div className="max-w-2xl">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
               {locale === "pt-PT"
-                ? "Orçamento total por estilo de percurso"
-                : "Total budget by route style"}
+                ? "Total estimado por ritmo"
+                : "Estimated total by pace"}
             </h3>
-            <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-              {locale === "pt-PT"
-                ? "Soma de todas as entradas obrigatórias, ligações de aeroporto e passes urbanos por adulto (excluindo refeições livres)."
-                : "Sum of mandatory admissions, airport transfers, and city transit passes per adult (excluding free-choice meals)."}
-            </p>
+            <span className="text-xs text-[var(--ink-secondary)]">
+              {t.perPerson} · {t.excludingMeals}
+            </span>
           </div>
 
           <div className="grid gap-5 md:grid-cols-2">
@@ -360,16 +358,9 @@ export function PassesDrawer({
 
       {/* Passes Comparison */}
       <section>
-        <div className="max-w-2xl">
-          <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
-            {t.passesTitle}
-          </h3>
-          <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">
-            {locale === "pt-PT"
-              ? "Cálculo real comparando transportes públicos em Viena e entradas nos museus de cada opção."
-              : "Real cost breakdown comparing Vienna public transit and museum admissions across both route options."}
-          </p>
-        </div>
+        <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
+          {t.passesTitle}
+        </h3>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
           {passes.map((pass) => {

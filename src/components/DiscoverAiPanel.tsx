@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Check,
   Compass,
   Lock,
   MapPin,
   Plus,
-  RefreshCw,
   Sparkles,
 } from "lucide-react";
 import type { DayRow, StopRow } from "@/lib/types";
@@ -39,7 +38,6 @@ interface DiscoverCandidate {
 
 interface DiscoverAiPanelProps {
   slug: string;
-  tripId: string;
   destinationName: string;
   days: DayRow[];
   stops?: StopRow[];
@@ -96,7 +94,6 @@ function formatDestinationCity(
 
 export function DiscoverAiPanel({
   slug,
-  tripId,
   destinationName,
   days,
   stops = [],
@@ -112,10 +109,6 @@ export function DiscoverAiPanel({
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<DiscoverCandidate[]>([]);
   const [addedNames, setAddedNames] = useState<Set<string>>(new Set());
-  const [status, setStatus] = useState<{
-    online: boolean;
-    queue: { running: boolean; queuedCount: number };
-  } | null>(null);
 
   const cityLabel = useMemo(
     () => formatDestinationCity(destinationName, locale),
@@ -141,43 +134,25 @@ export function DiscoverAiPanel({
     if (locale === "pt-PT") {
       return [
         shortAnchor
-          ? `Cafés acolhedores e pastelarias perto de ${shortAnchor}`
+          ? `Cafés acolhedores perto de ${shortAnchor}`
           : cityLabel
-          ? `Cafés históricos e pastelarias tradicionais em ${cityLabel}`
-          : "Cafés históricos e pastelarias locais perto do percurso",
-        "Museus, galerias ou espaços interiores abrigados",
-        "Mercados locais ou recantos menos turísticos ao fim da tarde",
+          ? `Cafés históricos em ${cityLabel}`
+          : "Cafés históricos perto do percurso",
+        "Museus ou espaços interiores abrigados",
+        "Mercados locais ao fim da tarde",
       ];
     }
 
     return [
       shortAnchor
-        ? `Warm neighborhood cafés and bakeries near ${shortAnchor}`
+        ? `Warm cafés near ${shortAnchor}`
         : cityLabel
-        ? `Historic cafés and local bakeries in ${cityLabel}`
-        : "Warm historic cafés and bakeries along the route",
-      "Sheltered museums, galleries, and architectural gems",
-      "Quiet neighborhood markets or evening spots after dusk",
+        ? `Historic cafés in ${cityLabel}`
+        : "Warm historic cafés along the route",
+      "Sheltered museums and galleries",
+      "Quiet evening markets after dusk",
     ];
   }, [stops, locale, cityLabel]);
-
-  async function fetchStatus() {
-    try {
-      const res = await fetch(
-        `/api/ai/status?tripId=${encodeURIComponent(tripId)}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setStatus({ online: data.online, queue: data.queue });
-      }
-    } catch {
-      setStatus(null);
-    }
-  }
-
-  useEffect(() => {
-    fetchStatus();
-  }, [tripId]);
 
   async function handleDiscover(e: React.FormEvent) {
     e.preventDefault();
@@ -200,7 +175,6 @@ export function DiscoverAiPanel({
       setError(t.aiOfflineHint);
     } finally {
       setLoading(false);
-      fetchStatus();
     }
   }
 
@@ -251,12 +225,11 @@ export function DiscoverAiPanel({
       setError(t.aiOfflineHint);
     } finally {
       setPlanningFull(false);
-      fetchStatus();
     }
   }
 
   return (
-    <div className="space-y-8">
+    <div className="rumo-fade-up space-y-8">
       {/* Editorial Discovery Banner */}
       <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-night)] p-7 text-white sm:p-10">
         {hasViennaEditorialMedia ? (
@@ -268,53 +241,28 @@ export function DiscoverAiPanel({
                   ? VIENNA_GALLERY.spittelbergTwilight.altPt
                   : VIENNA_GALLERY.spittelbergTwilight.altEn
               }
-              className="absolute inset-0 h-full w-full object-cover opacity-35"
+              className="absolute inset-0 h-full w-full object-cover opacity-40"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/95 via-[#101826]/80 to-[#101826]/50" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/92 via-[#101826]/75 to-[#101826]/40" />
           </>
         ) : (
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(230,194,122,0.18),transparent_55%),linear-gradient(135deg,#101826_0%,#192338_100%)]" />
         )}
 
-        <div className="relative z-10 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-3 text-xs text-white/75">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  status?.online ? "bg-[#34D399]" : "bg-[#E6C27A]"
-                }`}
-              />
-              {status?.online
-                ? locale === "pt-PT"
-                  ? "Sugestões disponíveis"
-                  : "Suggestions ready"
-                : locale === "pt-PT"
-                ? "Sugestões automáticas indisponíveis"
-                : "Automatic suggestions offline"}
-            </span>
-            <button
-              type="button"
-              onClick={fetchStatus}
-              className="inline-flex items-center gap-1 text-white/70 hover:text-white"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {t.syncNow}
-            </button>
-          </div>
-
-          <h2 className="mt-3 font-display text-3xl font-medium text-white sm:text-4xl">
+        <div className="relative z-10 max-w-xl">
+          <h2 className="font-display text-3xl font-medium text-white sm:text-4xl">
             {cityLabel
               ? locale === "pt-PT"
-                ? `Descobrir novos recantos em ${cityLabel}`
-                : `Discover new corners of ${cityLabel}`
+                ? `Novos recantos em ${cityLabel}`
+                : `New corners of ${cityLabel}`
               : locale === "pt-PT"
-              ? "Descobrir novos recantos"
-              : "Discover new corners"}
+              ? "Novos recantos"
+              : "New corners"}
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
-              ? "Descreve o ambiente que procuras. Privilegiamos lugares ligados por transportes públicos ou a menos de 1 km a pé do vosso percurso diário."
-              : "Describe the mood or experience you want. Suggestions prioritize places connected by public transit or within a 1 km walk of each day's route."}
+              ? "Cafés, museus ou paragens a dois passos do vosso percurso."
+              : "Cafés, museums, and quiet stops right along your route."}
           </p>
         </div>
       </section>
@@ -385,12 +333,7 @@ export function DiscoverAiPanel({
               <p className="mt-3 text-xs font-medium text-[#8E1B2E]">{error}</p>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
-              <span className="text-xs text-[var(--ink-secondary)]">
-                {locale === "pt-PT"
-                  ? "Moradas confirmadas no mapa e ordenadas pela proximidade a pé ou de transportes públicos."
-                  : "Addresses verified on the map and matched by walking distance or public transit access."}
-              </span>
+            <div className="mt-5 flex justify-end border-t border-[var(--border-hairline)] pt-4">
               <button
                 type="button"
                 onClick={handleFullPlan}

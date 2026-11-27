@@ -138,8 +138,3 @@ export async function syncWeatherForTrip(params: {
     return { updated: false, source: "cache" };
   }
 }
-
-export function isWeatherSensitiveCode(code: number): boolean {
-  // Rain, snow, showers, thunderstorms in WMO code table
-  return code >= 51;
-}

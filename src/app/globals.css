@@ -112,9 +112,25 @@ h3,
   animation: rumoHeroSettle 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes rumoFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rumo-fade-up {
+  animation: rumoFadeUp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
-  .rumo-hero-photo {
+  .rumo-hero-photo,
+  .rumo-fade-up {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

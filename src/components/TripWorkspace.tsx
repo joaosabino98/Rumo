@@ -438,10 +438,6 @@ export function TripWorkspace({
     () => computeDayOptionCost(activeDayStopsAll, "b"),
     [activeDayStopsAll]
   );
-  const activeDaySplits = useMemo(
-    () => dayHasFork(activeDayStopsAll),
-    [activeDayStopsAll]
-  );
 
   const groupedDaysForRender: { day: DayRow; allDayStops: StopRow[] }[] =
     useMemo(() => {
@@ -877,7 +873,7 @@ export function TripWorkspace({
                 },
                 {
                   id: "discover",
-                  label: locale === "pt-PT" ? "Descobrir" : "Discover",
+                  label: t.discoverAi,
                 },
               ] as const
             ).map((item) => {
@@ -1070,7 +1066,7 @@ export function TripWorkspace({
                     : pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
                 </h1>
 
-                <p className="mt-3 max-w-[62ch] text-sm leading-relaxed text-white/85 sm:text-base">
+                <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-white/85 sm:text-base">
                   {activeDay
                     ? pickLocale(
                         locale,
@@ -1078,8 +1074,8 @@ export function TripWorkspace({
                         activeDay.summaryEn
                       )
                     : locale === "pt-PT"
-                    ? "Visão completa dos cinco capítulos em Viena, com momentos partilhados em grupo e duas opções em paralelo quando os ritmos divergem."
-                    : "Complete view of all five chapters in Vienna, combining shared group highlights with two parallel route options when interests diverge."}
+                    ? "Cinco capítulos entre momentos em grupo e dois ritmos à escolha."
+                    : "Five chapters combining shared highlights with two route styles."}
                 </p>
 
                 {/* Primary Day Actions */}
@@ -1309,62 +1305,13 @@ export function TripWorkspace({
                     </div>
                   </div>
 
-                  {/* Right-hand Aggregate Cost & Organizer Rename */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                    {activeDay ? (
-                      <div className="tabular-nums text-[var(--ink-secondary)]">
-                        <span className="font-medium">{t.dailyCostLabel}: </span>
-                        {activeOption === "a" ? (
-                          <strong className="font-semibold text-[var(--ink-primary)]">
-                            {formatEur(activeDayCostA, locale)} {t.perPerson}
-                          </strong>
-                        ) : activeOption === "b" ? (
-                          <strong className="font-semibold text-[var(--ink-primary)]">
-                            {formatEur(activeDayCostB, locale)} {t.perPerson}
-                          </strong>
-                        ) : activeDaySplits &&
-                          Math.abs(activeDayCostA - activeDayCostB) > 0.05 ? (
-                          <strong className="font-semibold text-[var(--ink-primary)]">
-                            {formatEur(activeDayCostA, locale)} ({optA.label}) ·{" "}
-                            {formatEur(activeDayCostB, locale)} ({optB.label})
-                          </strong>
-                        ) : (
-                          <strong className="font-semibold text-[var(--ink-primary)]">
-                            {formatEur(activeDayCostA, locale)} {t.perPerson}
-                          </strong>
-                        )}
-                        <span className="text-[var(--ink-muted)]">
-                          {" "}
-                          ·{" "}
-                          {activeDaySplits ? t.excludingMeals : t.sharedDayNote}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="tabular-nums text-[var(--ink-secondary)]">
-                        <span className="font-semibold text-[var(--ink-primary)]">
-                          {optA.label}:{" "}
-                          {formatEur(
-                            optA.row?.passAdjustedTotalEur ?? tripRawCostA,
-                            locale
-                          )}
-                        </span>
-                        {optA.row?.passAdjustedTotalEur && (
-                          <span className="text-[var(--ink-muted)]">
-                            {" "}
-                            ({formatEur(tripRawCostA, locale)}{" "}
-                            {locale === "pt-PT" ? "s/ passe" : "pre-pass"})
-                          </span>
-                        )}
-                        <span> · </span>
-                        <span className="font-semibold text-[var(--ink-primary)]">
-                          {optB.label}:{" "}
-                          {formatEur(
-                            optB.row?.passAdjustedTotalEur ?? tripRawCostB,
-                            locale
-                          )}
-                        </span>
-                      </div>
-                    )}
+                  {/* Subtle Context Note & Organizer Rename */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
+                    <span>
+                      {activeDay
+                        ? `${t.perPerson.replace(/^\/\s*/, "")} · ${t.excludingMeals}`
+                        : `${t.withRecommendedPasses} · ${t.excludingMeals}`}
+                    </span>
 
                     {data.isOrganizer && (
                       <button
@@ -1670,8 +1617,8 @@ export function TripWorkspace({
                                             </strong>{" "}
                                             ·{" "}
                                             {locale === "pt-PT"
-                                              ? "Cai a noite em Viena. Acendem-se as luzes de Natal e os mercados noturnos."
-                                              : "Night falls over Vienna. Street chandeliers and evening Advent markets light up."}
+                                              ? "Cai a noite — acendem-se as luzes da cidade."
+                                              : "Dusk falls — evening lights come on."}
                                           </p>
                                         </div>
                                       </div>
@@ -1926,8 +1873,8 @@ export function TripWorkspace({
                                         </strong>{" "}
                                         ·{" "}
                                         {locale === "pt-PT"
-                                          ? "Cai a noite em Viena. Acendem-se as luzes de Natal e os mercados noturnos."
-                                          : "Night falls over Vienna. Street chandeliers and evening Advent markets light up."}
+                                          ? "Cai a noite — acendem-se as luzes da cidade."
+                                          : "Dusk falls — evening lights come on."}
                                       </p>
                                     </div>
                                   </div>
@@ -2098,6 +2045,7 @@ export function TripWorkspace({
           ) : activeTab === "passes" ? (
             <PassesDrawer
               slug={data.trip.slug}
+              travelerCount={data.trip.travelerCount}
               passes={data.passes}
               itineraryOptions={itineraryOptions}
               stops={data.stops}
@@ -2111,7 +2059,6 @@ export function TripWorkspace({
           ) : (
             <DiscoverAiPanel
               slug={data.trip.slug}
-              tripId={data.trip.id}
               destinationName={data.trip.destinationName}
               days={data.days}
               stops={data.stops}
@@ -2209,7 +2156,7 @@ export function TripWorkspace({
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          {locale === "pt-PT" ? "Descobrir" : "Discover"}
+          {t.discoverAi}
         </button>
       </nav>
 

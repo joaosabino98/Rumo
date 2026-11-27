@@ -12,6 +12,7 @@ Instead of treating a trip like a spreadsheet, Rumo presents each day as an illu
 - **Locale-Agnostic & Extensible Internationalization:** Interface strings and trip content must remain parameterized and destination-neutral rather than baking city names, venue title lookup tables, or fixed two-column locale assumptions into components. Authentic local venue and transit names are preserved to match street signage on the ground.
 - **Model- & Runtime-Agnostic AI:** Place discovery, schedule optimization, and booking parsing run identically against cloud providers (such as **Gemini Neon** via the Gemini Interactions API) or any remote/local OpenAI-compatible server, without coupling the app to a specific machine or local daemon.
 - **Human, Non-Technical UI Copy:** User-facing copy never exposes internal data structures, algorithms, model IDs, ports, or third-party infrastructure names (see [.agents/rules/ui-language.md](.agents/rules/ui-language.md)).
+- **Editorial Experience Over Dashboard Clutter:** Rumo is designed to feel like an illustrated travel magazine in your pocket—full-bleed photography, fluid motion, tactile controls, and short, clear messages rather than dense descriptions or status widgets (see [AGENTS.md](AGENTS.md)).
 
 ---
 

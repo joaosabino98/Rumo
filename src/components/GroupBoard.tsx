@@ -172,7 +172,7 @@ export function GroupBoard({
   const visibleSuggestions = suggestions.filter((s) => s.status !== "archived");
 
   return (
-    <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
+    <div className="rumo-fade-up grid gap-8 lg:grid-cols-12 lg:items-start">
       {/* Left Column: Identity + New Idea Composer */}
       <div className="space-y-5 lg:col-span-5 lg:sticky lg:top-[124px]">
         <div>
@@ -232,16 +232,9 @@ export function GroupBoard({
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent-garnet)] text-xs font-bold text-white">
                   {getInitials(travelerName)}
                 </span>
-                <div>
-                  <p className="text-sm font-semibold text-[var(--ink-primary)]">
-                    {travelerName}
-                  </p>
-                  <p className="text-xs text-[var(--ink-secondary)]">
-                    {locale === "pt-PT"
-                      ? "Pronto para votar e sugerir locais"
-                      : "Ready to vote and suggest places"}
-                  </p>
-                </div>
+                <p className="text-sm font-semibold text-[var(--ink-primary)]">
+                  {travelerName}
+                </p>
               </div>
               <button
                 type="button"

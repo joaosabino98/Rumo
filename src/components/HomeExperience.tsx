@@ -198,10 +198,10 @@ export function HomeExperience({
               {pickLocale(locale, featured.titlePt, featured.titleEn)}
             </h1>
 
-            <p className="mt-5 max-w-[58ch] text-base leading-relaxed text-white/85 sm:text-lg">
+            <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-white/85 sm:text-lg">
               {locale === "pt-PT"
-                ? "Cinco dias de inverno entre salões barrocos, Kaiserschmarrn quente no Café Demel, comboios em miniatura à mesa e mercados iluminados quando a noite cai às quatro da tarde."
-                : "Five winter days across gilded Baroque halls, warm Kaiserschmarrn at Café Demel, tabletop miniature trains, and glowing Advent squares after the four-o'clock dusk."}
+                ? "Salões barrocos, cafés imperiais e mercados iluminados ao cair da tarde."
+                : "Gilded Baroque halls, historic coffeehouses, and glowing Advent squares at dusk."}
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -238,10 +238,10 @@ export function HomeExperience({
                   ? "A viagem em cinco capítulos"
                   : "The journey in five chapters"}
               </h2>
-              <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+              <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
                 {locale === "pt-PT"
-                  ? "Cada dia agrupa bairros vizinhos para caminhar sem pressa durante a luz da manhã e viver os mercados iluminados depois do pôr do sol às 16:04."
-                  : "Each day groups neighboring districts for unhurried daylight exploring before stepping into Vienna's illuminated markets after the 16:04 sunset."}
+                  ? "Bairros vizinhos agrupados por dia, da luz da manhã aos mercados noturnos."
+                  : "Neighboring districts grouped by day, from crisp daylight to lit evening squares."}
               </p>
             </div>
             <Link
@@ -397,8 +397,8 @@ export function HomeExperience({
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
               {locale === "pt-PT"
-                ? "Mais do que horários, o roteiro foi desenhado em torno das experiências que o grupo escolheu viver em conjunto."
-                : "Beyond schedules, the route is built around the specific experiences the group chose to share together."}
+                ? "Experiências escolhidas para viver em grupo."
+                : "Shared highlights at the heart of the route."}
             </p>
           </div>
 
@@ -427,13 +427,13 @@ export function HomeExperience({
                 </p>
                 <h3 className="mt-1.5 font-display text-2xl font-medium text-[var(--ink-primary)]">
                   {locale === "pt-PT"
-                    ? "Almoço de grupo servido por comboios em miniatura na Výtopna"
+                    ? "Almoço servido por comboios em miniatura na Výtopna"
                     : "Group lunch delivered by miniature trains at Výtopna"}
                 </h3>
-                <p className="mt-2 max-w-[62ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+                <p className="mt-2 max-w-[56ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
                   {locale === "pt-PT"
-                    ? "Depois da manhã nos salões imperiais de Schönbrunn, os carris de mesa trazem as bebidas diretamente ao grupo antes da tarde na Karlskirche e do desfile Krampus no Prater."
-                    : "After a morning inside Schönbrunn's imperial apartments, tabletop railway tracks deliver drinks straight to the group before Karlskirche and the evening Krampus run at Prater."}
+                    ? "Carris de mesa até ao grupo entre Schönbrunn e a tarde no Prater."
+                    : "Tabletop railway service between Schönbrunn and the evening at Prater."}
                 </p>
               </div>
             </Link>
@@ -616,33 +616,33 @@ export function HomeExperience({
             )}
           </div>
 
-          {featuredPayload?.weather[0] && (
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-6 py-4 text-xs text-white/85">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
-                <span className="inline-flex items-center gap-2 font-medium text-white">
-                  <Sunset className="h-4 w-4 text-[#E6C27A]" />
-                  {locale === "pt-PT"
-                    ? `Pôr do sol em Viena por volta das ${featuredPayload.weather[0].sunset}`
-                    : `Vienna sunset around ${featuredPayload.weather[0].sunset}`}
-                </span>
-                <span>
-                  {locale === "pt-PT"
-                    ? `Temperaturas previstas entre ${formatTemp(
-                        -5
-                      )} e ${formatTemp(1)}`
-                    : `Expected temperatures between ${formatTemp(
-                        -5
-                      )} and ${formatTemp(1)}`}
-                </span>
+          {featuredPayload?.weather[0] && (() => {
+            const minTemp = Math.min(
+              ...featuredPayload.weather.map((w) => w.tempMin)
+            );
+            const maxTemp = Math.max(
+              ...featuredPayload.weather.map((w) => w.tempMax)
+            );
+            return (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-6 py-4 text-xs text-white/85">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
+                  <span className="inline-flex items-center gap-2 font-medium text-white">
+                    <Sunset className="h-4 w-4 text-[#E6C27A]" />
+                    {t.sunsetAt} ~{featuredPayload.weather[0].sunset}
+                  </span>
+                  <span>
+                    {formatTemp(minTemp)} – {formatTemp(maxTemp)}
+                  </span>
+                </div>
+                <Link
+                  href={`/t/${featured.slug}`}
+                  className="font-semibold text-[#E6C27A] hover:underline"
+                >
+                  {t.openTrip}
+                </Link>
               </div>
-              <Link
-                href={`/t/${featured.slug}`}
-                className="font-semibold text-[#E6C27A] hover:underline"
-              >
-                {t.openTrip}
-              </Link>
-            </div>
-          )}
+            );
+          })()}
         </section>
       )}
 

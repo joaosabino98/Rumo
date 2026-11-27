@@ -55,31 +55,31 @@
 
 ## 2. Visual Design System
 
-Rumo's visual identity draws inspiration from **European railway departure boards and modern alpine cartography**: crisp structural rules, high-contrast legibility outdoors, expressive editorial headings, tabular numerals, and vibrant transit-line colors that carry semantic meaning across both the timeline and map.
+Rumo's visual identity blends **editorial travel magazines with crisp European wayfinding**: full-bleed photography, warm archival paper surfaces, fluid motion, expressive serif headings, tabular numerals, and concise, scannable copy—never a dense SaaS dashboard or wall of text (see [AGENTS.md](AGENTS.md)).
 
 ### Color Palette
 
 | Token | Hex | Role |
 | :--- | :--- | :--- |
-| `--bg-canvas` | `#F6F7F9` | Crisp snow-white page background for high outdoor legibility |
+| `--bg-canvas` | `#FAF8F5` | Warm archival paper background |
+| `--bg-stone` | `#F1ECE3` | Subtle secondary stone surface |
 | `--bg-surface` | `#FFFFFF` | Primary card, sheet, and modal surface |
-| `--border-hairline` | `#E2E6EE` | Structural dividers, card borders, and timeline rails |
-| `--ink-primary` | `#0F172A` | Deep night-rail ink for headings, stop titles, and times |
-| `--ink-secondary` | `#475569` | Supporting descriptions, addresses, and transit metadata |
-| `--cluster-line-1` | `#E11D48` | Day 1 / Cluster A accent (Signal Crimson) |
-| `--cluster-line-2` | `#059669` | Day 2 / Cluster B accent (Emerald Line) |
-| `--cluster-line-3` | `#7C3AED` | Day 3 / Cluster C accent (Violet Line) |
-| `--cluster-line-4` | `#D97706` | Day 4 / Cluster D accent (Amber Signal) |
-| `--cluster-line-5` | `#0284C7` | Day 5 / Cluster E accent (Danube Blue) |
+| `--bg-night` | `#101826` | Deep dusk backdrop for full-bleed photographic heroes |
+| `--border-hairline` | `#E5DFD4` | Warm structural dividers and card borders |
+| `--ink-primary` | `#141B26` | Primary ink for headings, stop titles, and times |
+| `--ink-secondary` | `#525D6E` | Supporting notes, addresses, and transit cues |
+| `--accent-garnet` | `#8E1B2E` | Primary editorial accent & Track A signature |
+| `--accent-brass` | `#A67C2E` | Warm brass highlight accent |
+| `--cluster-line-1..5` | `#B91C3C` · `#156F52` · `#5B3896` · `#B46914` · `#18649A` | Semantic daily route & zone colors |
 
-### Typography
+### Typography & Copy
 
-- **Display & Headings (`Bricolage Grotesque`):** Used for trip titles, destination headers, day titles, and stop names.
-- **Interface & Timetables (`Schibsted Grotesk`):** Used for body copy, transit instructions, badges, and numerical data with `font-variant-numeric: tabular-nums` enforced on timestamps (`09:30`), flight codes (`FR 9705`), durations, prices, and temperatures (`-3 °C`).
-- **Copy & Iconography Rules:**
-  - Sentence case across buttons, tabs, and badges; active-voice verbs on all controls (*"Start day"*, *"Add to Day 2"*, *"Lock time"*).
-  - Line-art SVG icons (Lucide / custom transit glyphs) across the entire interface—weather states, transport modes, lock indicators, and upvote controls use crisp vector icons and typographic counters rather than emojis.
-  - Line lengths capped below 75 characters for effortless scanning.
+- **Display & Headings (`Newsreader`):** Expressive optical-sized serif for trip titles, day chapters, and stop names.
+- **Interface & Timetables (`Schibsted Grotesk`):** Clean sans-serif for body copy, badges, and numerical data with `tabular-nums` enforced on timestamps (`09:30`), flight codes (`FR 9705`), prices, and temperatures (`-3 °C`).
+- **Concise Copy & Iconography:**
+  - Prefer short, direct, evocative messages over multi-sentence explanations or disclaimers; never duplicate facts already shown in badges or price pills.
+  - Sentence case across buttons, tabs, and badges; active-voice verbs on controls (*"Iniciar dia"*, *"Direções"*).
+  - Crisp line-art SVG icons (Lucide) rather than emojis.
 
 ### Responsive Layout
 
@@ -198,27 +198,16 @@ Each traveler selects their preferred map app (`apple` or `google`, defaulting t
 
 ---
 
-## 7. Local Deployment & Unattended Mac Mini Setup
+## 7. Local Deployment & Unattended Mac Setup
 
-To run reliably on an unattended Apple Silicon Mac Mini (16 GB unified memory) throughout a multi-day trip:
+To run reliably on an unattended Apple Silicon Mac throughout a multi-day trip:
 
 1. **Environment Configuration (`.env.local`):**
    - `ADMIN_PIN=<4-to-8-digit-pin>`
    - `SESSION_SECRET=<32-byte-hex-secret>`
-   - `BONSAI_BASE_URL=http://127.0.0.1:8080/v1`
    - `DATABASE_URL=./data/rumo.db`
+   - `GEMINI_API_KEY=<api-key>` (or `AI_BASE_URL` for an OpenAI-compatible server)
 2. **Process Management (`launchd` + `caffeinate`):**
-   - **`com.rumo.bonsai.plist`:** Runs `/Users/joasabino/.local/bin/bonsai-serve` with `BONSAI_PORT=8080` and `BONSAI_CTX=32768`, `RunAtLoad=true`, `KeepAlive=true`.
-   - **`com.rumo.web.plist`:** Runs `npm run start -- -H 127.0.0.1 -p 3000` inside `/Users/joasabino/Documents/Dev/rumo`, `RunAtLoad=true`, `KeepAlive=true`.
-   - **`scripts/trip-mode.sh`:** Starts/verifies both `launchd` services, enables `tailscale funnel --bg 3000`, prints the permanent `https://<hostname>.<tailnet>.ts.net` share URL, and launches `caffeinate -dims` so the Mac Mini stays awake while plugged into AC power.
-   - **macOS Power Settings Checklist:** Enable *"Prevent automatic sleeping when the display is off"* and *"Start up automatically after a power failure"* in System Settings → Energy.
-
----
-
-## 8. Implementation Milestones
-
-1. **Phase 1 — Foundation & Design Tokens:** Initialize Next.js (TypeScript, Tailwind CSS), configure `Bricolage Grotesque` + `Schibsted Grotesk` fonts, define CSS custom properties, set up bilingual `pt-PT` / `en` dictionaries, and configure SQLite + Drizzle schema with seed runner (loading initial trip data from standalone seed files such as `VIENNA_2026.md`).
-2. **Phase 2 — Core Read/Offline Itinerary & Interactive Map:** Build the shareable `/t/[slug]` view, departure-board day tabs, collapsible/split `MapLibre GL` vector map with color-coded cluster lines and synchronized stop cards, Apple/Google Maps deep-link bar, Pass comparison drawer, Alerts banner, and PWA Service Worker + IndexedDB offline cache.
-3. **Phase 3 — Group Suggestions & Organizer Mode:** Implement PIN authentication (`ADMIN_PIN` + per-trip PIN), inline stop editing/locking, Photon place autocomplete + batch import, and the Group Suggestions Board with typographic initials upvoting and one-tap organizer approval.
-4. **Phase 4 — Bonsai 2.5 27B AI Integration & Open-Meteo:** Implement the single-concurrency FIFO LLM queue, real-time natural-language Place Discovery with Photon coordinate verification and cluster-fit badges, single-day AI re-optimization, full trip plan generator, flight text parser, and 2-hour Open-Meteo weather sync.
-5. **Phase 5 — Production Hardening & Tailscale Funnel:** Build production bundle, verify mobile/desktop layouts and offline airplane-mode behavior, generate `launchd` plists and `scripts/trip-mode.sh`, and verify live HTTPS access via Tailscale Funnel.
+   - **`com.rumo.web.plist`:** Runs `npm run start -- -H 0.0.0.0 -p 3000` inside `/Users/joasabino/Documents/Dev/rumo`, `RunAtLoad=true`, `KeepAlive=true`.
+   - **`com.rumo.cloudflared.plist`:** Maintains the Cloudflare Tunnel to `127.0.0.1:3000`.
+   - **`scripts/trip-mode.sh`:** Starts/verifies services, brings up the Cloudflare Tunnel, prints shareable URLs, and runs `caffeinate -dims` on AC power.
