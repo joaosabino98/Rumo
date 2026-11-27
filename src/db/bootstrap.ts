@@ -19,6 +19,9 @@ export function ensureSchema() {
       start_date TEXT NOT NULL,
       end_date TEXT NOT NULL,
       default_locale TEXT NOT NULL DEFAULT 'pt-PT',
+      is_public INTEGER NOT NULL DEFAULT 0,
+      invite_code TEXT,
+      organizer_name TEXT NOT NULL DEFAULT '',
       organizer_pin_hash TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -239,6 +242,34 @@ export function ensureSchema() {
       "ALTER TABLE pass_recommendations ADD COLUMN target_option_key TEXT"
     );
   }
+
+  const tripColumns = sqlite
+    .prepare("PRAGMA table_info(trips)")
+    .all() as { name: string }[];
+  if (!tripColumns.some((col) => col.name === "is_public")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "invite_code")) {
+    sqlite.exec("ALTER TABLE trips ADD COLUMN invite_code TEXT");
+  }
+  if (!tripColumns.some((col) => col.name === "organizer_name")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN organizer_name TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
+  sqlite.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS trips_invite_code_unique ON trips(invite_code) WHERE invite_code IS NOT NULL"
+  );
+
+  // Backfill invite code & organizer on existing Vienna seed if upgrading an existing DB
+  sqlite
+    .prepare(
+      "UPDATE trips SET invite_code = COALESCE(invite_code, 'mI8d10'), organizer_name = CASE WHEN organizer_name = '' THEN 'João Sabino' ELSE organizer_name END WHERE slug = 'viena-2026'"
+    )
+    .run();
 
   initialized = true;
 }

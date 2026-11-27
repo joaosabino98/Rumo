@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { loadTripBySlug } from "@/lib/trip-loader";
+import { checkTripGate, loadTripBySlug } from "@/lib/trip-loader";
+import { TripInviteGate } from "@/components/TripInviteGate";
 import { TripWorkspace } from "@/components/TripWorkspace";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,14 @@ export default async function TripPage({
   searchParams: Promise<{ day?: string; tab?: string }>;
 }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const gate = await checkTripGate(slug);
+  if (gate === "not_found") {
+    notFound();
+  }
+  if (gate === "locked") {
+    return <TripInviteGate slug={slug} />;
+  }
+
   const payload = await loadTripBySlug(slug);
   if (!payload) {
     notFound();

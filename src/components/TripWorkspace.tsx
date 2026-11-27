@@ -9,11 +9,14 @@ import {
   ChevronDown,
   CloudOff,
   Compass,
+  Copy,
   ExternalLink,
   Footprints,
   GitFork,
   GitMerge,
   Info,
+  KeyRound,
+  LayoutGrid,
   Lock,
   LockOpen,
   Map as MapIcon,
@@ -22,6 +25,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Route,
   Share2,
   Sparkles,
@@ -33,13 +37,17 @@ import {
 import type { DayRow, FullTripPayload, StopRow } from "@/lib/types";
 import {
   computeDayOptionCost,
+  computePersonalizedTripCost,
   computeTripOptionRawCost,
   dayHasFork,
   filterStopsForOption,
+  filterStopsForPrefs,
   formatEur,
+  getEffectiveDayOption,
   getOptionMeta,
   groupDayIntoSegments,
   type OptionFilter,
+  type TripOptionPrefs,
 } from "@/lib/costs";
 import {
   dictionary,
@@ -73,6 +81,7 @@ import { GroupBoard } from "./GroupBoard";
 import { DiscoverAiPanel } from "./DiscoverAiPanel";
 import { PinModal } from "./PinModal";
 import { AddStopModal } from "./AddStopModal";
+import { TripOnboardingOverlay } from "./TripOnboardingOverlay";
 
 interface TripWorkspaceProps {
   initialData: FullTripPayload;
@@ -87,6 +96,11 @@ function parseMinutes(hhmm: string): number | null {
   const [h, m] = hhmm.split(":").map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return null;
   return h * 60 + m;
+}
+
+function shortenStopTitle(raw: string): string {
+  const cleaned = raw.split(/\s*\(/)[0]?.trim() || raw;
+  return cleaned.length > 36 ? `${cleaned.slice(0, 34)}…` : cleaned;
 }
 
 export function TripWorkspace({
@@ -126,7 +140,15 @@ export function TripWorkspace({
     resolvedInitialDay
   );
   const [activeTab, setActiveTab] = useState<ActiveTab>(resolvedInitialTab);
-  const [activeOption, setActiveOption] = useState<OptionFilter>("compare");
+  const [optionPrefs, setOptionPrefs] = useState<TripOptionPrefs>({
+    defaultOption: "compare",
+    dayOverrides: {},
+  });
+  const [travelerName, setTravelerName] = useState("");
+  const [onboardingMode, setOnboardingMode] = useState<
+    null | "full" | "cards_only"
+  >(null);
+
   const [mapProvider, setMapProvider] = useState<MapProvider>("google");
   const [mobileMapOpen, setMobileMapOpen] = useState(false);
   const [hoveredStopId, setHoveredStopId] = useState<string | null>(null);
@@ -136,6 +158,8 @@ export function TripWorkspace({
   const [isOffline, setIsOffline] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [rotatingInvite, setRotatingInvite] = useState(false);
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [showAddStop, setShowAddStop] = useState(false);
@@ -171,6 +195,7 @@ export function TripWorkspace({
   );
 
   useEffect(() => {
+    const slug = initialData.trip.slug;
     const savedLocale = window.localStorage.getItem("rumo_locale");
     if (savedLocale === "pt-PT" || savedLocale === "en") {
       setLocale(savedLocale);
@@ -182,20 +207,61 @@ export function TripWorkspace({
       setMapProvider(detectDefaultMapProvider());
     }
 
+    const savedName = window.localStorage.getItem("rumo_traveler_name") || "";
+    setTravelerName(savedName);
+
     const params = new URLSearchParams(window.location.search);
     const urlOpt = params.get("opt");
-    const savedOpt = window.localStorage.getItem(
-      `rumo_opt_${initialData.trip.slug}`
-    );
-    if (urlOpt === "a" || urlOpt === "b" || urlOpt === "compare") {
-      setActiveOption(urlOpt);
-      window.localStorage.setItem(`rumo_opt_${initialData.trip.slug}`, urlOpt);
+    const rawSavedPrefs = window.localStorage.getItem(`rumo_prefs_${slug}`);
+    const legacyOpt = window.localStorage.getItem(`rumo_opt_${slug}`);
+
+    let nextPrefs: TripOptionPrefs = {
+      defaultOption: "compare",
+      dayOverrides: {},
+    };
+
+    if (rawSavedPrefs) {
+      try {
+        const parsed = JSON.parse(rawSavedPrefs) as Partial<TripOptionPrefs>;
+        if (
+          parsed.defaultOption === "a" ||
+          parsed.defaultOption === "b" ||
+          parsed.defaultOption === "compare"
+        ) {
+          nextPrefs.defaultOption = parsed.defaultOption;
+        }
+        if (parsed.dayOverrides && typeof parsed.dayOverrides === "object") {
+          const cleanOverrides: Record<string, OptionFilter> = {};
+          for (const [k, v] of Object.entries(parsed.dayOverrides)) {
+            if (v === "a" || v === "b" || v === "compare") {
+              cleanOverrides[k] = v;
+            }
+          }
+          nextPrefs.dayOverrides = cleanOverrides;
+        }
+      } catch {
+        // ignore malformed local prefs
+      }
     } else if (
-      savedOpt === "a" ||
-      savedOpt === "b" ||
-      savedOpt === "compare"
+      legacyOpt === "a" ||
+      legacyOpt === "b" ||
+      legacyOpt === "compare"
     ) {
-      setActiveOption(savedOpt);
+      nextPrefs.defaultOption = legacyOpt;
+    }
+
+    if (urlOpt === "a" || urlOpt === "b" || urlOpt === "compare") {
+      nextPrefs = { defaultOption: urlOpt, dayOverrides: {} };
+      window.localStorage.setItem(
+        `rumo_prefs_${slug}`,
+        JSON.stringify(nextPrefs)
+      );
+    }
+    setOptionPrefs(nextPrefs);
+
+    const onboarded = window.localStorage.getItem(`rumo_onboarded_${slug}`);
+    if (!onboarded || !savedName.trim()) {
+      setOnboardingMode("full");
     }
 
     saveTripOffline(initialData);
@@ -211,10 +277,65 @@ export function TripWorkspace({
     };
   }, [initialData]);
 
-  const switchOption = (next: OptionFilter) => {
-    setActiveOption(next);
-    window.localStorage.setItem(`rumo_opt_${data.trip.slug}`, next);
-  };
+  function persistPrefs(next: TripOptionPrefs) {
+    setOptionPrefs(next);
+    window.localStorage.setItem(
+      `rumo_prefs_${data.trip.slug}`,
+      JSON.stringify(next)
+    );
+    window.localStorage.setItem(
+      `rumo_opt_${data.trip.slug}`,
+      next.defaultOption
+    );
+  }
+
+  function switchDefaultOption(nextDefault: OptionFilter) {
+    persistPrefs({
+      defaultOption: nextDefault,
+      dayOverrides: optionPrefs.dayOverrides,
+    });
+  }
+
+  function applyDefaultToAllDays(nextDefault?: OptionFilter) {
+    persistPrefs({
+      defaultOption: nextDefault ?? optionPrefs.defaultOption,
+      dayOverrides: {},
+    });
+  }
+
+  function setDayOverride(dayId: string, nextOpt: OptionFilter) {
+    const nextOverrides = { ...optionPrefs.dayOverrides };
+    if (nextOpt === optionPrefs.defaultOption) {
+      delete nextOverrides[dayId];
+    } else {
+      nextOverrides[dayId] = nextOpt;
+    }
+    persistPrefs({
+      defaultOption: optionPrefs.defaultOption,
+      dayOverrides: nextOverrides,
+    });
+  }
+
+  function handleOnboardingComplete(name: string, chosenDefault: OptionFilter) {
+    const cleaned = name.trim();
+    if (cleaned) {
+      window.localStorage.setItem("rumo_traveler_name", cleaned);
+      setTravelerName(cleaned);
+    }
+    if (!window.localStorage.getItem("rumo_voter_token")) {
+      const token =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `dev-${Math.random().toString(36).slice(2, 12)}`;
+      window.localStorage.setItem("rumo_voter_token", token);
+    }
+    window.localStorage.setItem(`rumo_onboarded_${data.trip.slug}`, "1");
+    persistPrefs({
+      defaultOption: chosenDefault,
+      dayOverrides: {},
+    });
+    setOnboardingMode(null);
+  }
 
   const toggleLocale = (next: Locale) => {
     setLocale(next);
@@ -253,6 +374,35 @@ export function TripWorkspace({
     await refreshTrip();
   }
 
+  async function handleCopyInviteCode() {
+    if (!data.trip.inviteCode) return;
+    await navigator.clipboard?.writeText(data.trip.inviteCode).catch(() => {});
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 1800);
+  }
+
+  async function handleRotateInviteCode() {
+    setRotatingInvite(true);
+    try {
+      const res = await fetch(`/api/trips/${data.trip.slug}/settings`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ regenerateInviteCode: true }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.inviteCode) {
+          await navigator.clipboard?.writeText(json.inviteCode).catch(() => {});
+          setCopiedInvite(true);
+          setTimeout(() => setCopiedInvite(false), 1800);
+        }
+        await refreshTrip();
+      }
+    } finally {
+      setRotatingInvite(false);
+    }
+  }
+
   async function handleToggleLock(stop: StopRow) {
     if (!data.isOrganizer) return;
     await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
@@ -275,13 +425,25 @@ export function TripWorkspace({
           options: [
             {
               key: "a",
-              labelPt: locale === "pt-PT" ? optDraftA.trim() : optA.row?.labelPt || optDraftA.trim(),
-              labelEn: locale === "en" ? optDraftA.trim() : optA.row?.labelEn || optDraftA.trim(),
+              labelPt:
+                locale === "pt-PT"
+                  ? optDraftA.trim()
+                  : optA.row?.labelPt || optDraftA.trim(),
+              labelEn:
+                locale === "en"
+                  ? optDraftA.trim()
+                  : optA.row?.labelEn || optDraftA.trim(),
             },
             {
               key: "b",
-              labelPt: locale === "pt-PT" ? optDraftB.trim() : optB.row?.labelPt || optDraftB.trim(),
-              labelEn: locale === "en" ? optDraftB.trim() : optB.row?.labelEn || optDraftB.trim(),
+              labelPt:
+                locale === "pt-PT"
+                  ? optDraftB.trim()
+                  : optB.row?.labelPt || optDraftB.trim(),
+              labelEn:
+                locale === "en"
+                  ? optDraftB.trim()
+                  : optB.row?.labelEn || optDraftB.trim(),
             },
           ],
         }),
@@ -314,9 +476,7 @@ export function TripWorkspace({
       } else {
         setAiBannerMsg(
           pickLocale(locale, json.rationalePt, json.rationaleEn) ||
-            (locale === "pt-PT"
-              ? "Horários ajustados."
-              : "Schedule adjusted.")
+            (locale === "pt-PT" ? "Horários ajustados." : "Schedule adjusted.")
         );
         await refreshTrip();
       }
@@ -339,33 +499,38 @@ export function TripWorkspace({
       ? null
       : data.days.find((d) => d.id === selectedDayId) ?? null;
 
+  const activeDayEffectiveOpt: OptionFilter = activeDay
+    ? getEffectiveDayOption(activeDay.id, optionPrefs)
+    : optionPrefs.defaultOption;
+
   const activeCluster = useMemo(() => {
     if (!activeDay) return null;
     return data.clusters.find((c) => c.dayId === activeDay.id) ?? null;
   }, [activeDay, data.clusters]);
 
-  const rawVisibleStops = useMemo(() => {
-    if (selectedDayId === "all") {
-      return data.stops.filter((s) => s.dayId !== null);
+  const visibleStops = useMemo(() => {
+    if (!hasParallelOptions) {
+      return selectedDayId === "all"
+        ? data.stops.filter((s) => s.dayId !== null)
+        : data.stops.filter((s) => s.dayId === selectedDayId);
     }
-    return data.stops.filter((s) => s.dayId === selectedDayId);
-  }, [data.stops, selectedDayId]);
+    return filterStopsForPrefs(data.stops, optionPrefs, selectedDayId);
+  }, [data.stops, optionPrefs, selectedDayId, hasParallelOptions]);
 
-  const visibleStops = useMemo(
-    () =>
-      hasParallelOptions
-        ? filterStopsForOption(rawVisibleStops, activeOption)
-        : rawVisibleStops,
-    [rawVisibleStops, activeOption, hasParallelOptions]
-  );
-
-  const navStopsForRoute = useMemo(
-    () =>
-      hasParallelOptions && activeOption === "compare"
-        ? filterStopsForOption(rawVisibleStops, "a")
-        : visibleStops,
-    [rawVisibleStops, visibleStops, activeOption, hasParallelOptions]
-  );
+  const navStopsForRoute = useMemo(() => {
+    if (!hasParallelOptions) return visibleStops;
+    if (selectedDayId !== "all") {
+      const dayAll = data.stops.filter((s) => s.dayId === selectedDayId);
+      const eff = getEffectiveDayOption(selectedDayId, optionPrefs);
+      return filterStopsForOption(dayAll, eff === "compare" ? "a" : eff);
+    }
+    return data.stops.filter((s) => {
+      if (!s.dayId) return false;
+      const eff = getEffectiveDayOption(s.dayId, optionPrefs);
+      const target = eff === "compare" ? "a" : eff;
+      return !s.optionKey || s.optionKey === target;
+    });
+  }, [data.stops, visibleStops, selectedDayId, optionPrefs, hasParallelOptions]);
 
   const poolStops = useMemo(
     () => data.stops.filter((s) => s.dayId === null),
@@ -425,6 +590,11 @@ export function TripWorkspace({
     () => computeTripOptionRawCost(data.stops, "b"),
     [data.stops]
   );
+  const personalizedCost = useMemo(
+    () => computePersonalizedTripCost(data.days, data.stops, optionPrefs),
+    [data.days, data.stops, optionPrefs]
+  );
+
   const activeDayStopsAll = useMemo(
     () =>
       activeDay ? data.stops.filter((s) => s.dayId === activeDay.id) : [],
@@ -438,6 +608,16 @@ export function TripWorkspace({
     () => computeDayOptionCost(activeDayStopsAll, "b"),
     [activeDayStopsAll]
   );
+  const activeDayHasFork = useMemo(
+    () => dayHasFork(activeDayStopsAll),
+    [activeDayStopsAll]
+  );
+  const isActiveDayCustom = Boolean(
+    activeDay &&
+      activeDayHasFork &&
+      optionPrefs.dayOverrides[activeDay.id] &&
+      optionPrefs.dayOverrides[activeDay.id] !== optionPrefs.defaultOption
+  );
 
   const groupedDaysForRender: { day: DayRow; allDayStops: StopRow[] }[] =
     useMemo(() => {
@@ -450,20 +630,35 @@ export function TripWorkspace({
       }));
     }, [activeDay, activeDayStopsAll, data.days, data.stops]);
 
+  const bannerAccentColor =
+    activeDayEffectiveOpt === "a"
+      ? "#8E1B2E"
+      : activeDayEffectiveOpt === "b"
+      ? "#156F52"
+      : "#A67C2E";
+
   function renderStopCard(
     stop: StopRow,
     stationBadge: string,
     day: DayRow,
     prevPoint: { lat: number; lng: number } | null,
-    compactFork = false
+    inForkColumn = false
   ) {
-    const rawMedia = compactFork ? null : getStopEditorialMedia(stop);
+    const rawMedia = getStopEditorialMedia(stop);
     const media =
-      selectedDayId !== "all" && rawMedia?.src === heroMedia.src
+      !inForkColumn &&
+      selectedDayId !== "all" &&
+      rawMedia?.src === heroMedia.src
         ? null
         : rawMedia;
     const displayName = localizeVenueName(stop.name, locale);
-    const lineColor = day.themeColorHex || "#8E1B2E";
+    const trackAccent =
+      stop.optionKey === "a"
+        ? "#8E1B2E"
+        : stop.optionKey === "b"
+        ? "#156F52"
+        : null;
+    const lineColor = trackAccent || day.themeColorHex || "#8E1B2E";
     const stopWeather = weatherByDate.get(day.date) ?? null;
     const weatherSensitive =
       !stop.isIndoor &&
@@ -499,11 +694,18 @@ export function TripWorkspace({
     );
     const storyText = pickLocale(locale, stop.notesPt, stop.notesEn);
     const optionBadgeLabel =
-      !compactFork && stop.optionKey
+      !inForkColumn && stop.optionKey
         ? stop.optionKey === "a"
           ? optA.label
           : optB.label
         : null;
+
+    const singleTrackStripe =
+      !inForkColumn && trackAccent
+        ? stop.optionKey === "a"
+          ? "border-l-4 border-l-[#8E1B2E]"
+          : "border-l-4 border-l-[#156F52]"
+        : "";
 
     if (media) {
       return (
@@ -512,13 +714,13 @@ export function TripWorkspace({
           onMouseEnter={() => setHoveredStopId(stop.id)}
           onMouseLeave={() => setHoveredStopId(null)}
           onClick={() => setSelectedStopId(stop.id)}
-          className={`group cursor-pointer overflow-hidden rounded-3xl border bg-[var(--bg-surface)] transition-all ${
+          className={`group cursor-pointer overflow-hidden rounded-3xl border bg-[var(--bg-surface)] transition-all ${singleTrackStripe} ${
             isSelected
               ? "border-[var(--ink-primary)] shadow-md"
               : "border-[var(--border-hairline)] hover:border-[#CFC7B8] hover:shadow-sm"
           }`}
         >
-          {/* Large Editorial Photograph */}
+          {/* Editorial Photograph */}
           <div className="relative aspect-[16/10] overflow-hidden bg-[var(--bg-night)]">
             <img
               src={media.src}
@@ -526,10 +728,10 @@ export function TripWorkspace({
               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
               style={{ objectPosition: media.focalPoint }}
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/48 via-transparent to-black/20" />
 
             {/* Top-left Station & Time Pill */}
-            <div className="absolute left-4 top-4 flex flex-wrap items-center gap-2">
+            <div className="absolute left-3.5 top-3.5 flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
                 <span
                   className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
@@ -543,15 +745,18 @@ export function TripWorkspace({
                 </span>
               </div>
               {optionBadgeLabel && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1 text-[11px] font-semibold text-[#141B26] backdrop-blur-md">
-                  <GitFork className="h-3 w-3 text-[var(--accent-garnet)]" />
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs backdrop-blur-md"
+                  style={{ backgroundColor: `${trackAccent}E6` }}
+                >
+                  <GitFork className="h-3 w-3" />
                   {optionBadgeLabel}
                 </span>
               )}
             </div>
 
             {/* Organizer Controls or Fixed Anchor Indicator */}
-            <div className="absolute right-4 top-4 flex items-center gap-1.5">
+            <div className="absolute right-3.5 top-3.5 flex items-center gap-1.5">
               {stop.isLocked && !data.isOrganizer && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full bg-[#101826]/80 px-2.5 py-1 text-[11px] font-medium text-[#E6C27A] backdrop-blur-md"
@@ -598,8 +803,7 @@ export function TripWorkspace({
               )}
             </div>
 
-            {/* Quiet Photo Caption */}
-            {(media.captionPt || media.captionEn) && (
+            {!inForkColumn && (media.captionPt || media.captionEn) && (
               <p className="absolute bottom-3.5 left-4 right-4 text-xs text-white/85">
                 {locale === "pt-PT" ? media.captionPt : media.captionEn}
               </p>
@@ -607,7 +811,7 @@ export function TripWorkspace({
           </div>
 
           {/* Story & Wayfinding Details */}
-          <div className="p-6 sm:p-7">
+          <div className={inForkColumn ? "p-4 sm:p-5" : "p-6 sm:p-7"}>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-secondary)]">
               <span className="rounded-full bg-[var(--bg-stone)] px-2.5 py-0.5 font-semibold tabular-nums text-[var(--ink-primary)]">
                 {stop.estimatedCostEur > 0
@@ -627,7 +831,7 @@ export function TripWorkspace({
               >
                 {bookingLabel}
               </span>
-              {priceText && (
+              {priceText && !inForkColumn && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums text-[var(--ink-secondary)]">
@@ -649,23 +853,29 @@ export function TripWorkspace({
               )}
             </div>
 
-            <h3 className="mt-2.5 font-display text-2xl font-medium leading-snug text-[var(--ink-primary)] sm:text-[1.7rem]">
+            <h3
+              className={`mt-2.5 font-display font-medium leading-snug text-[var(--ink-primary)] ${
+                inForkColumn
+                  ? "text-xl sm:text-[1.35rem]"
+                  : "text-2xl sm:text-[1.7rem]"
+              }`}
+            >
               {displayName}
             </h3>
 
             {hoursText && (
-              <p className="mt-2 text-xs font-semibold tabular-nums text-[var(--ink-primary)]">
+              <p className="mt-1.5 text-xs font-semibold tabular-nums text-[var(--ink-primary)]">
                 {hoursText}
               </p>
             )}
 
             {storyText && (
-              <p className="mt-2.5 max-w-[64ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
+              <p className="mt-2 max-w-[64ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
                 {storyText}
               </p>
             )}
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-4">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3.5">
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                 <span>{stop.address}</span>
@@ -678,7 +888,7 @@ export function TripWorkspace({
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
                   >
                     <ExternalLink className="h-3 w-3" />
                     {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
@@ -689,7 +899,7 @@ export function TripWorkspace({
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
                 >
                   <ExternalLink className="h-3 w-3" />
                   {t.navigateHere}
@@ -701,19 +911,19 @@ export function TripWorkspace({
       );
     }
 
-    // Architectural / Walking Interlude or Compact Fork Card
+    // Typographic Interlude or Non-Photo Fork Card
     return (
       <article
         key={stop.id}
         onMouseEnter={() => setHoveredStopId(stop.id)}
         onMouseLeave={() => setHoveredStopId(null)}
         onClick={() => setSelectedStopId(stop.id)}
-        className={`relative cursor-pointer rounded-2xl border transition-all ${
-          compactFork ? "p-4 sm:p-5" : "p-5 sm:p-6"
+        className={`relative cursor-pointer rounded-2xl border transition-all ${singleTrackStripe} ${
+          inForkColumn ? "p-4 sm:p-5" : "p-5 sm:p-6"
         } ${
           isSelected
             ? "border-[var(--ink-primary)] bg-[var(--bg-surface)] shadow-sm"
-            : compactFork
+            : inForkColumn
             ? "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[#CFC7B8]"
             : "border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 hover:bg-[var(--bg-surface)]"
         }`}
@@ -736,8 +946,11 @@ export function TripWorkspace({
                 : t.freeStopCost}
             </span>
             {optionBadgeLabel && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)]">
-                <GitFork className="h-3 w-3 text-[var(--accent-garnet)]" />
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                style={{ backgroundColor: trackAccent || "#8E1B2E" }}
+              >
+                <GitFork className="h-3 w-3" />
                 {optionBadgeLabel}
               </span>
             )}
@@ -782,7 +995,7 @@ export function TripWorkspace({
 
         <h3
           className={`mt-2.5 font-display font-medium leading-snug text-[var(--ink-primary)] ${
-            compactFork ? "text-lg sm:text-xl" : "text-xl sm:text-2xl"
+            inForkColumn ? "text-lg sm:text-xl" : "text-xl sm:text-2xl"
           }`}
         >
           {displayName}
@@ -869,7 +1082,8 @@ export function TripWorkspace({
                 },
                 {
                   id: "passes",
-                  label: locale === "pt-PT" ? "Passes e voos" : "Passes & flights",
+                  label:
+                    locale === "pt-PT" ? "Passes e voos" : "Passes & flights",
                 },
                 {
                   id: "discover",
@@ -905,6 +1119,36 @@ export function TripWorkspace({
 
           {/* Right Utility Controls */}
           <div className="flex shrink-0 items-center gap-1.5">
+            {data.isOrganizer && data.trip.inviteCode && (
+              <div className="hidden items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-stone)]/75 p-0.5 text-xs sm:inline-flex">
+                <button
+                  type="button"
+                  onClick={handleCopyInviteCode}
+                  title={t.copyInviteCode}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+                >
+                  {copiedInvite ? (
+                    <Check className="h-3 w-3 text-[#156F52]" />
+                  ) : (
+                    <KeyRound className="h-3 w-3 text-[var(--accent-brass)]" />
+                  )}
+                  <span className="tracking-wider">{data.trip.inviteCode}</span>
+                  <Copy className="h-2.5 w-2.5 text-[var(--ink-muted)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRotateInviteCode}
+                  disabled={rotatingInvite}
+                  title={t.regenerateCode}
+                  className="rounded-full p-1 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${rotatingInvite ? "animate-spin" : ""}`}
+                  />
+                </button>
+              </div>
+            )}
+
             <div className="inline-flex rounded-full border border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 p-0.5 text-[11px] font-semibold">
               <button
                 type="button"
@@ -1102,6 +1346,16 @@ export function TripWorkspace({
                       {t.fullRoute}
                     </a>
                   )}
+                  {hasParallelOptions && (
+                    <button
+                      type="button"
+                      onClick={() => setOnboardingMode("cards_only")}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C27A]/45 bg-[#101826]/70 px-4 py-2.5 text-xs font-semibold text-[#E6C27A] backdrop-blur-md transition-colors hover:bg-[#101826]"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      {t.viewCardsAction}
+                    </button>
+                  )}
                   {data.isOrganizer && (
                     <>
                       <button
@@ -1120,9 +1374,9 @@ export function TripWorkspace({
                           type="button"
                           onClick={handleReoptimizeDay}
                           disabled={reoptimizing}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C27A]/50 bg-[#101826]/70 px-4 py-2.5 text-xs font-medium text-[#E6C27A] backdrop-blur-md hover:bg-[#101826] disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20 disabled:opacity-50"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <Sparkles className="h-3.5 w-3.5 text-[#E6C27A]" />
                           {reoptimizing ? t.reoptimizing : t.reoptimizeDay}
                         </button>
                       )}
@@ -1133,7 +1387,7 @@ export function TripWorkspace({
             </div>
           </section>
 
-          {/* Sticky Chapter Strip with Per-Day Cost Cues */}
+          {/* Sticky Chapter Strip with Split Dots & Per-Day Cost Cues */}
           <div className="sticky top-14 z-30 border-b border-[var(--border-hairline)] bg-[#FAF8F5]/95 backdrop-blur-md">
             <div className="no-scrollbar mx-auto flex max-w-7xl items-stretch gap-6 overflow-x-auto px-5 sm:px-8">
               <button
@@ -1165,12 +1419,14 @@ export function TripWorkspace({
                 const active = selectedDayId === day.id;
                 const placeCue = getDayChapterPlace(day.dayIndex, locale);
                 const dStops = data.stops.filter((s) => s.dayId === day.id);
+                const hasFork = dayHasFork(dStops);
+                const dayEff = getEffectiveDayOption(day.id, optionPrefs);
                 const dCostA = computeDayOptionCost(dStops, "a");
                 const dCostB = computeDayOptionCost(dStops, "b");
                 const costBadge =
-                  activeOption === "a"
+                  dayEff === "a"
                     ? formatEur(dCostA, locale)
-                    : activeOption === "b"
+                    : dayEff === "b"
                     ? formatEur(dCostB, locale)
                     : Math.abs(dCostA - dCostB) > 0.05
                     ? `${formatEur(dCostA, locale)} / ${formatEur(dCostB, locale)}`
@@ -1194,6 +1450,23 @@ export function TripWorkspace({
                       <span>
                         {dInfo.weekday} {dInfo.dayNum}
                       </span>
+                      {hasFork && (
+                        <span
+                          className="inline-flex items-center gap-0.5"
+                          title={t.parallelWindow}
+                        >
+                          {dayEff === "a" ? (
+                            <span className="h-2 w-2 rounded-full bg-[#8E1B2E]" />
+                          ) : dayEff === "b" ? (
+                            <span className="h-2 w-2 rounded-full bg-[#156F52]" />
+                          ) : (
+                            <>
+                              <span className="h-2 w-2 rounded-full bg-[#8E1B2E]" />
+                              <span className="-ml-1 h-2 w-2 rounded-full bg-[#156F52] ring-1 ring-[#FAF8F5]" />
+                            </>
+                          )}
+                        </span>
+                      )}
                       {w && (
                         <span className="inline-flex items-center gap-1 font-normal text-[var(--ink-muted)]">
                           <WeatherIcon
@@ -1204,7 +1477,7 @@ export function TripWorkspace({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 max-w-[190px] truncate text-[11px] tabular-nums text-[var(--ink-muted)]">
+                    <div className="mt-0.5 max-w-[195px] truncate text-[11px] tabular-nums text-[var(--ink-muted)]">
                       {placeCue || pickLocale(locale, day.titlePt, day.titleEn)}{" "}
                       · {costBadge}
                     </div>
@@ -1228,76 +1501,81 @@ export function TripWorkspace({
               </div>
             )}
 
-            {/* Dynamic Route Dichotomy Switcher & Daily / Trip Cost Summary */}
+            {/* High-Visibility Route Rhythm & Per-Day Mix-and-Match Switcher */}
             {hasParallelOptions && (
-              <section className="mb-8 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+              <section
+                className="mb-8 overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-2xs sm:p-5"
+                style={{
+                  borderLeftWidth: "5px",
+                  borderLeftColor: bannerAccentColor,
+                }}
+              >
+                <div className="flex flex-col justify-between gap-3.5 lg:flex-row lg:items-center">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
-                      <GitFork className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+                    <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                      <GitFork
+                        className="h-3.5 w-3.5"
+                        style={{ color: bannerAccentColor }}
+                      />
                       {t.routeStyleLabel}
                     </span>
 
-                    <div className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-[var(--bg-stone)]/70 p-1">
+                    <div className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-[var(--bg-stone)]/75 p-1">
                       <button
                         type="button"
-                        onClick={() => switchOption("a")}
+                        onClick={() => switchDefaultOption("a")}
                         className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          activeOption === "a"
-                            ? "bg-[#141B26] text-white shadow-xs"
-                            : "text-[var(--ink-primary)] hover:bg-white/70"
+                          optionPrefs.defaultOption === "a"
+                            ? "bg-[#8E1B2E] text-white shadow-xs"
+                            : "text-[var(--ink-primary)] hover:bg-white/80"
                         }`}
                       >
                         <span>{optA.label}</span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
-                            activeOption === "a"
-                              ? "bg-white/15 text-[#E6C27A]"
+                            optionPrefs.defaultOption === "a"
+                              ? "bg-white/20 text-white"
                               : "bg-white text-[var(--ink-secondary)]"
                           }`}
                         >
-                          {activeDay
-                            ? formatEur(activeDayCostA, locale)
-                            : formatEur(
-                                optA.row?.passAdjustedTotalEur ?? tripRawCostA,
-                                locale
-                              )}
+                          {formatEur(
+                            optA.row?.passAdjustedTotalEur ?? tripRawCostA,
+                            locale
+                          )}
                         </span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => switchOption("b")}
+                        onClick={() => switchDefaultOption("b")}
                         className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          activeOption === "b"
-                            ? "bg-[#141B26] text-white shadow-xs"
-                            : "text-[var(--ink-primary)] hover:bg-white/70"
+                          optionPrefs.defaultOption === "b"
+                            ? "bg-[#156F52] text-white shadow-xs"
+                            : "text-[var(--ink-primary)] hover:bg-white/80"
                         }`}
                       >
                         <span>{optB.label}</span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
-                            activeOption === "b"
-                              ? "bg-white/15 text-[#E6C27A]"
+                            optionPrefs.defaultOption === "b"
+                              ? "bg-white/20 text-white"
                               : "bg-white text-[var(--ink-secondary)]"
                           }`}
                         >
-                          {activeDay
-                            ? formatEur(activeDayCostB, locale)
-                            : formatEur(
-                                optB.row?.passAdjustedTotalEur ?? tripRawCostB,
-                                locale
-                              )}
+                          {formatEur(
+                            optB.row?.passAdjustedTotalEur ?? tripRawCostB,
+                            locale
+                          )}
                         </span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => switchOption("compare")}
+                        onClick={() => switchDefaultOption("compare")}
                         className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          activeOption === "compare"
+                          optionPrefs.defaultOption === "compare"
                             ? "bg-[#141B26] text-white shadow-xs"
-                            : "text-[var(--ink-secondary)] hover:bg-white/70 hover:text-[var(--ink-primary)]"
+                            : "text-[var(--ink-secondary)] hover:bg-white/80 hover:text-[var(--ink-primary)]"
                         }`}
                       >
                         {t.compareOptions}
@@ -1305,13 +1583,30 @@ export function TripWorkspace({
                     </div>
                   </div>
 
-                  {/* Subtle Context Note & Organizer Rename */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
-                    <span>
-                      {activeDay
-                        ? `${t.perPerson.replace(/^\/\s*/, "")} · ${t.excludingMeals}`
-                        : `${t.withRecommendedPasses} · ${t.excludingMeals}`}
-                    </span>
+                  {/* Right Actions: View Cards + Personalized Mix-and-Match Reset + Organizer Rename */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {personalizedCost.hasCustomDays && !activeDay && (
+                      <button
+                        type="button"
+                        onClick={() => applyDefaultToAllDays()}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#A67C2E]/35 bg-[#A67C2E]/10 px-3 py-1.5 text-[11px] font-semibold tabular-nums text-[#8A6218] hover:bg-[#A67C2E]/18"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>
+                          {formatEur(personalizedCost.rawTotal, locale)} (
+                          {t.rawTicketsTotal}) · {t.applyToAllDays}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setOnboardingMode("cards_only")}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+                      {t.viewCardsAction}
+                    </button>
 
                     {data.isOrganizer && (
                       <button
@@ -1321,7 +1616,7 @@ export function TripWorkspace({
                           setOptDraftB(optB.label);
                           setEditingOptions((v) => !v);
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
                       >
                         <Pencil className="h-3 w-3" />
                         {t.editOptionNames}
@@ -1329,6 +1624,63 @@ export function TripWorkspace({
                     )}
                   </div>
                 </div>
+
+                {/* Per-Day Mix-and-Match Bar (when viewing a split day) */}
+                {activeDay && activeDayHasFork && (
+                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-hairline)] pt-3.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 font-semibold text-[var(--ink-secondary)]">
+                        {t.onlyThisDay} ({t.day} {activeDay.dayIndex}):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDayOverride(activeDay.id, "a")}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                          activeDayEffectiveOpt === "a"
+                            ? "bg-[#8E1B2E] text-white"
+                            : "bg-[var(--bg-stone)] text-[var(--ink-primary)] hover:bg-[#E5DFD4]"
+                        }`}
+                      >
+                        {optA.label} · {formatEur(activeDayCostA, locale)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDayOverride(activeDay.id, "b")}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                          activeDayEffectiveOpt === "b"
+                            ? "bg-[#156F52] text-white"
+                            : "bg-[var(--bg-stone)] text-[var(--ink-primary)] hover:bg-[#E5DFD4]"
+                        }`}
+                      >
+                        {optB.label} · {formatEur(activeDayCostB, locale)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDayOverride(activeDay.id, "compare")}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                          activeDayEffectiveOpt === "compare"
+                            ? "bg-[#141B26] text-white"
+                            : "bg-[var(--bg-stone)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        {t.compareOptions}
+                      </button>
+                    </div>
+
+                    {isActiveDayCustom && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDayOverride(activeDay.id, optionPrefs.defaultOption)
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A6218] hover:underline"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {t.customDayBadge} · {t.resetToDefault}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {editingOptions && data.isOrganizer && (
                   <form
@@ -1340,7 +1692,7 @@ export function TripWorkspace({
                       required
                       value={optDraftA}
                       onChange={(e) => setOptDraftA(e.target.value)}
-                      className="min-w-[200px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
+                      className="min-w-[200px] flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
                     />
                     <span className="text-xs font-medium text-[var(--ink-muted)]">
                       vs.
@@ -1350,19 +1702,19 @@ export function TripWorkspace({
                       required
                       value={optDraftB}
                       onChange={(e) => setOptDraftB(e.target.value)}
-                      className="min-w-[200px] flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
+                      className="min-w-[200px] flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]"
                     />
                     <button
                       type="submit"
                       disabled={savingOptions}
-                      className="rounded-lg bg-[#141B26] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+                      className="rounded-full bg-[#141B26] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
                     >
                       {t.saveChanges}
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingOptions(false)}
-                      className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+                      className="rounded-full border border-[var(--border-hairline)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)]"
                     >
                       {t.cancel}
                     </button>
@@ -1385,9 +1737,7 @@ export function TripWorkspace({
                       <div className="flex min-w-0 items-center gap-2.5 text-xs">
                         <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent-garnet)]" />
                         <span className="font-semibold text-[var(--ink-primary)]">
-                          {locale === "pt-PT"
-                            ? "Notas práticas de terreno"
-                            : "Practical field notes"}
+                          {t.alerts}
                         </span>
                         <span className="hidden truncate text-[var(--ink-secondary)] sm:inline">
                           ·{" "}
@@ -1455,301 +1805,24 @@ export function TripWorkspace({
                       const dayCostA = computeDayOptionCost(allDayStops, "a");
                       const dayCostB = computeDayOptionCost(allDayStops, "b");
                       const hasForkOnDay = dayHasFork(allDayStops);
+                      const dayEff: OptionFilter = hasParallelOptions
+                        ? getEffectiveDayOption(day.id, optionPrefs)
+                        : "a";
+                      const isDayCustom = Boolean(
+                        hasForkOnDay &&
+                          optionPrefs.dayOverrides[day.id] &&
+                          optionPrefs.dayOverrides[day.id] !==
+                            optionPrefs.defaultOption
+                      );
 
-                      // COMPARE VIEW: render shared stops + side-by-side fork blocks
-                      if (hasParallelOptions && activeOption === "compare") {
-                        const segments = groupDayIntoSegments(allDayStops);
-                        let lastSharedPoint: {
-                          id: string;
-                          lat: number;
-                          lng: number;
-                          plannedStart: string;
-                        } | null = null;
-                        let stepCounter = 0;
-
-                        return (
-                          <section key={day.id} className="space-y-6">
-                            {selectedDayId === "all" && (
-                              <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
-                                <div>
-                                  <div className="flex items-center gap-2 text-xs font-semibold tabular-nums text-[var(--ink-secondary)]">
-                                    <span
-                                      className="h-2.5 w-2.5 rounded-full"
-                                      style={{
-                                        backgroundColor: day.themeColorHex,
-                                      }}
-                                    />
-                                    <span>
-                                      {t.day} {day.dayIndex} · {dShort.weekday},{" "}
-                                      {dShort.dayNum} {dShort.month}
-                                    </span>
-                                  </div>
-                                  <h2 className="mt-1 font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
-                                    {pickLocale(
-                                      locale,
-                                      day.titlePt,
-                                      day.titleEn
-                                    )}
-                                  </h2>
-                                </div>
-
-                                <div className="text-xs font-semibold tabular-nums text-[var(--ink-secondary)]">
-                                  {hasForkOnDay &&
-                                  Math.abs(dayCostA - dayCostB) > 0.05
-                                    ? `${optA.label}: ${formatEur(
-                                        dayCostA,
-                                        locale
-                                      )} · ${optB.label}: ${formatEur(
-                                        dayCostB,
-                                        locale
-                                      )}`
-                                    : `${formatEur(dayCostA, locale)} ${
-                                        t.perPerson
-                                      }`}
-                                </div>
-                              </div>
-                            )}
-
-                            {segments.map((seg, segIdx) => {
-                              if (seg.kind === "shared") {
-                                stepCounter += 1;
-                                const stop = seg.stop;
-                                const originPoint = lastSharedPoint
-                                  ? {
-                                      id: lastSharedPoint.id,
-                                      lat: lastSharedPoint.lat,
-                                      lng: lastSharedPoint.lng,
-                                    }
-                                  : stay
-                                  ? {
-                                      id: "stay",
-                                      lat: stay.lat,
-                                      lng: stay.lng,
-                                    }
-                                  : null;
-
-                                const legInfo =
-                                  !seg.regroupAfterFork && originPoint
-                                    ? describeLegConnection({
-                                        fromId: originPoint.id,
-                                        fromLat: originPoint.lat,
-                                        fromLng: originPoint.lng,
-                                        toId: stop.id,
-                                        toLat: stop.lat,
-                                        toLng: stop.lng,
-                                        locale,
-                                        provider: mapProvider,
-                                      })
-                                    : null;
-
-                                const prevStart = lastSharedPoint
-                                  ? parseMinutes(lastSharedPoint.plannedStart)
-                                  : null;
-                                const currStart = parseMinutes(
-                                  stop.plannedStart
-                                );
-                                const crossedSunset =
-                                  prevStart !== null &&
-                                  currStart !== null &&
-                                  prevStart < sunsetMins &&
-                                  currStart >= sunsetMins;
-
-                                lastSharedPoint = {
-                                  id: stop.id,
-                                  lat: stop.lat,
-                                  lng: stop.lng,
-                                  plannedStart: stop.plannedStart,
-                                };
-
-                                return (
-                                  <div key={stop.id} className="space-y-4">
-                                    {seg.regroupAfterFork && (
-                                      <div className="flex items-center gap-2.5 pl-2">
-                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#156F52]/30 bg-[#156F52]/10 px-3.5 py-1 text-xs font-semibold text-[#156F52]">
-                                          <GitMerge className="h-3.5 w-3.5" />
-                                          {t.regroupPoint}
-                                          {stop.plannedStart
-                                            ? ` · ${stop.plannedStart}`
-                                            : ""}
-                                        </span>
-                                      </div>
-                                    )}
-
-                                    {legInfo && (
-                                      <div className="flex items-center gap-3 pl-3">
-                                        <span
-                                          className="h-5 w-[2px] rounded-full opacity-40"
-                                          style={{
-                                            backgroundColor: day.themeColorHex,
-                                          }}
-                                        />
-                                        <a
-                                          href={legInfo.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
-                                        >
-                                          {legInfo.mode === "walking" ? (
-                                            <Footprints className="h-3.5 w-3.5 shrink-0 text-[#156F52]" />
-                                          ) : (
-                                            <TrainFront className="h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
-                                          )}
-                                          <span className="tabular-nums">
-                                            {segIdx === 0 && stay
-                                              ? `${
-                                                  locale === "pt-PT"
-                                                    ? "Desde o alojamento · "
-                                                    : "From stay · "
-                                                }${legInfo.summary}`
-                                              : legInfo.summary}
-                                          </span>
-                                        </a>
-                                      </div>
-                                    )}
-
-                                    {crossedSunset && (
-                                      <div className="flex items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-5 py-4 text-xs text-white/90">
-                                        <div className="flex items-center gap-3">
-                                          <Sunset className="h-4 w-4 shrink-0 text-[#E6C27A]" />
-                                          <p className="leading-relaxed">
-                                            <strong className="font-semibold tabular-nums text-[#E6C27A]">
-                                              {dayWeather?.sunset || "16:04"}
-                                            </strong>{" "}
-                                            ·{" "}
-                                            {locale === "pt-PT"
-                                              ? "Cai a noite — acendem-se as luzes da cidade."
-                                              : "Dusk falls — evening lights come on."}
-                                          </p>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {renderStopCard(
-                                      stop,
-                                      String(stop.sortOrder || stepCounter),
-                                      day,
-                                      originPoint
-                                        ? {
-                                            lat: originPoint.lat,
-                                            lng: originPoint.lng,
-                                          }
-                                        : null
-                                    )}
-                                  </div>
-                                );
-                              }
-
-                              // Fork segment: render side-by-side contrasting branches
-                              stepCounter += 1;
-                              const forkSubtotalA = seg.a.reduce(
-                                (sum, s) => sum + (s.estimatedCostEur || 0),
-                                0
-                              );
-                              const forkSubtotalB = seg.b.reduce(
-                                (sum, s) => sum + (s.estimatedCostEur || 0),
-                                0
-                              );
-                              const branchOrigin = lastSharedPoint
-                                ? {
-                                    lat: lastSharedPoint.lat,
-                                    lng: lastSharedPoint.lng,
-                                  }
-                                : stay
-                                ? { lat: stay.lat, lng: stay.lng }
-                                : null;
-
-                              return (
-                                <div
-                                  key={`fork-${day.id}-${segIdx}`}
-                                  className="rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/55 p-4 sm:p-5"
-                                >
-                                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                                      <GitFork className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
-                                      {t.parallelWindow}
-                                    </span>
-                                    <span className="text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
-                                      {optA.label}:{" "}
-                                      {forkSubtotalA > 0
-                                        ? `+${formatEur(forkSubtotalA, locale)}`
-                                        : t.freeStopCost}{" "}
-                                      · {optB.label}:{" "}
-                                      {forkSubtotalB > 0
-                                        ? `+${formatEur(forkSubtotalB, locale)}`
-                                        : t.freeStopCost}
-                                    </span>
-                                  </div>
-
-                                  <div className="grid gap-4 md:grid-cols-2">
-                                    {/* Track A Column */}
-                                    <div className="space-y-3">
-                                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white/80 px-3.5 py-2">
-                                        <span className="text-xs font-semibold text-[#8E1B2E]">
-                                          {optA.label}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() => switchOption("a")}
-                                          className="text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
-                                        >
-                                          {locale === "pt-PT"
-                                            ? "Ver só este"
-                                            : "Focus"}
-                                        </button>
-                                      </div>
-                                      {seg.a.map((s) =>
-                                        renderStopCard(
-                                          s,
-                                          `${s.sortOrder}A`,
-                                          day,
-                                          branchOrigin,
-                                          true
-                                        )
-                                      )}
-                                    </div>
-
-                                    {/* Track B Column */}
-                                    <div className="space-y-3">
-                                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white/80 px-3.5 py-2">
-                                        <span className="text-xs font-semibold text-[#156F52]">
-                                          {optB.label}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() => switchOption("b")}
-                                          className="text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
-                                        >
-                                          {locale === "pt-PT"
-                                            ? "Ver só este"
-                                            : "Focus"}
-                                        </button>
-                                      </div>
-                                      {seg.b.map((s) =>
-                                        renderStopCard(
-                                          s,
-                                          `${s.sortOrder}B`,
-                                          day,
-                                          branchOrigin,
-                                          true
-                                        )
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </section>
-                        );
-                      }
-
-                      // SINGLE TRACK VIEW ('a' or 'b', or trip without parallel options)
-                      const dayStops = hasParallelOptions
-                        ? filterStopsForOption(allDayStops, activeOption)
-                        : allDayStops;
-                      if (dayStops.length === 0) return null;
-
-                      const singleTrackDayCost =
-                        activeOption === "b" ? dayCostB : dayCostA;
+                      const segments = groupDayIntoSegments(allDayStops);
+                      let lastPoint: {
+                        id: string;
+                        lat: number;
+                        lng: number;
+                        plannedStart: string;
+                      } | null = null;
+                      let stepCounter = 0;
 
                       return (
                         <section key={day.id} className="space-y-6">
@@ -1767,130 +1840,476 @@ export function TripWorkspace({
                                     {t.day} {day.dayIndex} · {dShort.weekday},{" "}
                                     {dShort.dayNum} {dShort.month}
                                   </span>
+                                  {isDayCustom && (
+                                    <span className="rounded-full bg-[#A67C2E]/15 px-2 py-0.2 text-[10px] font-semibold text-[#8A6218]">
+                                      {t.customDayBadge}
+                                    </span>
+                                  )}
                                 </div>
                                 <h2 className="mt-1 font-display text-2xl font-medium text-[var(--ink-primary)] sm:text-3xl">
                                   {pickLocale(locale, day.titlePt, day.titleEn)}
                                 </h2>
                               </div>
 
-                              <span className="text-xs font-semibold tabular-nums text-[var(--ink-secondary)]">
-                                {formatEur(singleTrackDayCost, locale)}{" "}
-                                {t.perPerson}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tabular-nums text-[var(--ink-secondary)]">
+                                {hasForkOnDay && hasParallelOptions ? (
+                                  <div className="inline-flex rounded-full bg-[var(--bg-stone)] p-0.5 text-[11px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => setDayOverride(day.id, "a")}
+                                      className={`rounded-full px-2.5 py-0.5 ${
+                                        dayEff === "a"
+                                          ? "bg-[#8E1B2E] text-white"
+                                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                      }`}
+                                    >
+                                      A · {formatEur(dayCostA, locale)}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDayOverride(day.id, "b")}
+                                      className={`rounded-full px-2.5 py-0.5 ${
+                                        dayEff === "b"
+                                          ? "bg-[#156F52] text-white"
+                                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                      }`}
+                                    >
+                                      B · {formatEur(dayCostB, locale)}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDayOverride(day.id, "compare")
+                                      }
+                                      className={`rounded-full px-2.5 py-0.5 ${
+                                        dayEff === "compare"
+                                          ? "bg-[#141B26] text-white"
+                                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                      }`}
+                                    >
+                                      {t.compareOptions}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span>
+                                    {formatEur(dayCostA, locale)} {t.perPerson}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           )}
 
-                          {dayStops.map((stop, idx) => {
-                            const prevStop = idx > 0 ? dayStops[idx - 1] : null;
-                            const isRegroup =
-                              Boolean(prevStop?.optionKey) && !stop.optionKey;
+                          {segments.map((seg, segIdx) => {
+                            if (seg.kind === "shared") {
+                              stepCounter += 1;
+                              const stop = seg.stop;
+                              const originPoint = lastPoint
+                                ? {
+                                    id: lastPoint.id,
+                                    lat: lastPoint.lat,
+                                    lng: lastPoint.lng,
+                                  }
+                                : stay
+                                ? {
+                                    id: "stay",
+                                    lat: stay.lat,
+                                    lng: stay.lng,
+                                  }
+                                : null;
 
-                            const originPoint = prevStop
-                              ? {
-                                  id: prevStop.id,
-                                  lat: prevStop.lat,
-                                  lng: prevStop.lng,
-                                }
-                              : stay
-                              ? {
-                                  id: "stay",
-                                  lat: stay.lat,
-                                  lng: stay.lng,
-                                }
-                              : null;
+                              const legInfo =
+                                (!seg.regroupAfterFork || dayEff !== "compare") &&
+                                originPoint
+                                  ? describeLegConnection({
+                                      fromId: originPoint.id,
+                                      fromLat: originPoint.lat,
+                                      fromLng: originPoint.lng,
+                                      toId: stop.id,
+                                      toLat: stop.lat,
+                                      toLng: stop.lng,
+                                      locale,
+                                      provider: mapProvider,
+                                    })
+                                  : null;
 
-                            const legInfo = originPoint
-                              ? describeLegConnection({
-                                  fromId: originPoint.id,
-                                  fromLat: originPoint.lat,
-                                  fromLng: originPoint.lng,
-                                  toId: stop.id,
-                                  toLat: stop.lat,
-                                  toLng: stop.lng,
-                                  locale,
-                                  provider: mapProvider,
-                                })
-                              : null;
+                              const prevStart = lastPoint
+                                ? parseMinutes(lastPoint.plannedStart)
+                                : null;
+                              const currStart = parseMinutes(stop.plannedStart);
+                              const crossedSunset =
+                                prevStart !== null &&
+                                currStart !== null &&
+                                prevStart < sunsetMins &&
+                                currStart >= sunsetMins;
 
-                            const prevStart = prevStop
-                              ? parseMinutes(prevStop.plannedStart)
-                              : null;
-                            const currStart = parseMinutes(stop.plannedStart);
-                            const crossedSunset =
-                              prevStart !== null &&
-                              currStart !== null &&
-                              prevStart < sunsetMins &&
-                              currStart >= sunsetMins;
+                              lastPoint = {
+                                id: stop.id,
+                                lat: stop.lat,
+                                lng: stop.lng,
+                                plannedStart: stop.plannedStart,
+                              };
+
+                              return (
+                                <div key={stop.id} className="space-y-4">
+                                  {seg.regroupAfterFork && hasParallelOptions && (
+                                    <div className="flex flex-col items-center">
+                                      {dayEff === "compare" && (
+                                        <svg
+                                          aria-hidden="true"
+                                          viewBox="0 0 240 28"
+                                          className="hidden h-7 w-60 md:block"
+                                          fill="none"
+                                        >
+                                          <path
+                                            d="M40 0 C40 16, 120 12, 120 28"
+                                            stroke="#8E1B2E"
+                                            strokeWidth="2"
+                                            strokeDasharray="4 3"
+                                          />
+                                          <path
+                                            d="M200 0 C200 16, 120 12, 120 28"
+                                            stroke="#156F52"
+                                            strokeWidth="2"
+                                            strokeDasharray="4 3"
+                                          />
+                                        </svg>
+                                      )}
+                                      <div className="flex w-full items-center justify-center md:justify-center">
+                                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#156F52]/35 bg-[#156F52]/12 px-4 py-1.5 text-xs font-semibold text-[#156F52] shadow-2xs">
+                                          <GitMerge className="h-3.5 w-3.5" />
+                                          {t.regroupPoint}
+                                          {stop.plannedStart
+                                            ? ` · ${stop.plannedStart}`
+                                            : ""}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {legInfo && (
+                                    <div className="flex items-center gap-3 pl-3">
+                                      <span
+                                        className="h-5 w-[2px] rounded-full opacity-40"
+                                        style={{
+                                          backgroundColor: day.themeColorHex,
+                                        }}
+                                      />
+                                      <a
+                                        href={legInfo.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                                      >
+                                        {legInfo.mode === "walking" ? (
+                                          <Footprints className="h-3.5 w-3.5 shrink-0 text-[#156F52]" />
+                                        ) : (
+                                          <TrainFront className="h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                                        )}
+                                        <span className="tabular-nums">
+                                          {segIdx === 0 && stay
+                                            ? `${
+                                                locale === "pt-PT"
+                                                  ? "Desde o alojamento · "
+                                                  : "From stay · "
+                                              }${legInfo.summary}`
+                                            : legInfo.summary}
+                                        </span>
+                                      </a>
+                                    </div>
+                                  )}
+
+                                  {crossedSunset && (
+                                    <div className="flex items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-5 py-4 text-xs text-white/90">
+                                      <div className="flex items-center gap-3">
+                                        <Sunset className="h-4 w-4 shrink-0 text-[#E6C27A]" />
+                                        <p className="leading-relaxed">
+                                          <strong className="font-semibold tabular-nums text-[#E6C27A]">
+                                            {dayWeather?.sunset || "16:04"}
+                                          </strong>{" "}
+                                          ·{" "}
+                                          {locale === "pt-PT"
+                                            ? "Cai a noite — acendem-se as luzes da cidade."
+                                            : "Dusk falls — evening lights come on."}
+                                        </p>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {renderStopCard(
+                                    stop,
+                                    String(stepCounter),
+                                    day,
+                                    originPoint
+                                      ? {
+                                          lat: originPoint.lat,
+                                          lng: originPoint.lng,
+                                        }
+                                      : null
+                                  )}
+                                </div>
+                              );
+                            }
+
+                            // FORK SEGMENT
+                            if (dayEff === "compare") {
+                              stepCounter += 1;
+                              const forkSubtotalA = seg.a.reduce(
+                                (sum, s) => sum + (s.estimatedCostEur || 0),
+                                0
+                              );
+                              const forkSubtotalB = seg.b.reduce(
+                                (sum, s) => sum + (s.estimatedCostEur || 0),
+                                0
+                              );
+                              const branchOrigin = lastPoint
+                                ? {
+                                    lat: lastPoint.lat,
+                                    lng: lastPoint.lng,
+                                  }
+                                : stay
+                                ? { lat: stay.lat, lng: stay.lng }
+                                : null;
+
+                              return (
+                                <div
+                                  key={`fork-${day.id}-${segIdx}`}
+                                  className="space-y-2"
+                                >
+                                  {/* Visual Y-Split Connector */}
+                                  <div className="flex flex-col items-center">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#101826] px-4 py-1.5 text-xs font-semibold text-white shadow-sm">
+                                      <GitFork className="h-3.5 w-3.5 text-[#E6C27A]" />
+                                      {t.parallelWindow}
+                                    </span>
+                                    <svg
+                                      aria-hidden="true"
+                                      viewBox="0 0 240 28"
+                                      className="hidden h-7 w-60 md:block"
+                                      fill="none"
+                                    >
+                                      <path
+                                        d="M120 0 C120 14, 40 12, 40 28"
+                                        stroke="#8E1B2E"
+                                        strokeWidth="2"
+                                        strokeDasharray="4 3"
+                                      />
+                                      <path
+                                        d="M120 0 C120 14, 200 12, 200 28"
+                                        stroke="#156F52"
+                                        strokeWidth="2"
+                                        strokeDasharray="4 3"
+                                      />
+                                    </svg>
+                                  </div>
+
+                                  <div className="grid gap-4 md:grid-cols-2">
+                                    {/* Track A Stage */}
+                                    <div className="space-y-3 rounded-3xl border border-[#8E1B2E]/25 border-t-4 border-t-[#8E1B2E] bg-[#8E1B2E]/[0.03] p-3.5 sm:p-4">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 shadow-2xs">
+                                        <div>
+                                          <span className="block text-xs font-bold text-[#8E1B2E]">
+                                            {optA.label}
+                                          </span>
+                                          <span className="text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                            {forkSubtotalA > 0
+                                              ? `+${formatEur(forkSubtotalA, locale)}`
+                                              : t.freeStopCost}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDayOverride(day.id, "a")
+                                          }
+                                          className="rounded-full bg-[#8E1B2E] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                        >
+                                          {t.chooseForToday}
+                                        </button>
+                                      </div>
+                                      {seg.a.map((s) =>
+                                        renderStopCard(
+                                          s,
+                                          `${s.sortOrder}A`,
+                                          day,
+                                          branchOrigin,
+                                          true
+                                        )
+                                      )}
+                                    </div>
+
+                                    {/* Track B Stage */}
+                                    <div className="space-y-3 rounded-3xl border border-[#156F52]/25 border-t-4 border-t-[#156F52] bg-[#156F52]/[0.03] p-3.5 sm:p-4">
+                                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 shadow-2xs">
+                                        <div>
+                                          <span className="block text-xs font-bold text-[#156F52]">
+                                            {optB.label}
+                                          </span>
+                                          <span className="text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                            {forkSubtotalB > 0
+                                              ? `+${formatEur(forkSubtotalB, locale)}`
+                                              : t.freeStopCost}
+                                          </span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDayOverride(day.id, "b")
+                                          }
+                                          className="rounded-full bg-[#156F52] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                        >
+                                          {t.chooseForToday}
+                                        </button>
+                                      </div>
+                                      {seg.b.map((s) =>
+                                        renderStopCard(
+                                          s,
+                                          `${s.sortOrder}B`,
+                                          day,
+                                          branchOrigin,
+                                          true
+                                        )
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            // SINGLE-TRACK FORK WINDOW ('a' or 'b') + "Meanwhile on the other route" peek
+                            const chosenStops = dayEff === "b" ? seg.b : seg.a;
+                            const otherStops = dayEff === "b" ? seg.a : seg.b;
+                            const otherKey: "a" | "b" =
+                              dayEff === "b" ? "a" : "b";
+                            const otherColor =
+                              otherKey === "a" ? "#8E1B2E" : "#156F52";
+                            const otherNames = otherStops
+                              .map((s) =>
+                                shortenStopTitle(localizeVenueName(s.name, locale))
+                              )
+                              .join(" + ");
 
                             return (
-                              <div key={stop.id} className="space-y-4">
-                                {legInfo && (
-                                  <div className="flex flex-wrap items-center gap-2.5 pl-3">
-                                    <span
-                                      className="h-5 w-[2px] rounded-full opacity-40"
-                                      style={{
-                                        backgroundColor: day.themeColorHex,
-                                      }}
-                                    />
-                                    <a
-                                      href={legInfo.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
-                                    >
-                                      {legInfo.mode === "walking" ? (
-                                        <Footprints className="h-3.5 w-3.5 shrink-0 text-[#156F52]" />
-                                      ) : (
-                                        <TrainFront className="h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
-                                      )}
-                                      <span className="tabular-nums">
-                                        {idx === 0 && stay
-                                          ? `${
-                                              locale === "pt-PT"
-                                                ? "Desde o alojamento · "
-                                                : "From stay · "
-                                            }${legInfo.summary}`
-                                          : legInfo.summary}
+                              <div
+                                key={`single-fork-${day.id}-${segIdx}`}
+                                className="space-y-4"
+                              >
+                                {otherStops.length > 0 && (
+                                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/75 px-4 py-2.5 text-xs">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <span
+                                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                        style={{ backgroundColor: otherColor }}
+                                      />
+                                      <span className="truncate text-[var(--ink-secondary)]">
+                                        {t.otherTrackPeek}:{" "}
+                                        <strong className="font-semibold text-[var(--ink-primary)]">
+                                          {otherNames}
+                                        </strong>
                                       </span>
-                                    </a>
+                                    </div>
 
-                                    {isRegroup && (
-                                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#156F52]/30 bg-[#156F52]/10 px-3 py-1 text-xs font-semibold text-[#156F52]">
-                                        <GitMerge className="h-3 w-3" />
-                                        {t.regroupPoint}
-                                      </span>
-                                    )}
-                                  </div>
-                                )}
-
-                                {crossedSunset && (
-                                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-5 py-4 text-xs text-white/90">
-                                    <div className="flex items-center gap-3">
-                                      <Sunset className="h-4 w-4 shrink-0 text-[#E6C27A]" />
-                                      <p className="leading-relaxed">
-                                        <strong className="font-semibold tabular-nums text-[#E6C27A]">
-                                          {dayWeather?.sunset || "16:04"}
-                                        </strong>{" "}
-                                        ·{" "}
-                                        {locale === "pt-PT"
-                                          ? "Cai a noite — acendem-se as luzes da cidade."
-                                          : "Dusk falls — evening lights come on."}
-                                      </p>
+                                    <div className="flex shrink-0 items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDayOverride(day.id, otherKey)
+                                        }
+                                        className="rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[var(--ink-primary)] shadow-2xs hover:border-[var(--ink-primary)]"
+                                      >
+                                        {t.switchForToday}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDayOverride(day.id, "compare")
+                                        }
+                                        className="text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:underline"
+                                      >
+                                        {t.compareOptions}
+                                      </button>
                                     </div>
                                   </div>
                                 )}
 
-                                {renderStopCard(
-                                  stop,
-                                  String(idx + 1),
-                                  day,
-                                  originPoint
+                                {chosenStops.map((stop) => {
+                                  stepCounter += 1;
+                                  const originPoint = lastPoint
                                     ? {
-                                        lat: originPoint.lat,
-                                        lng: originPoint.lng,
+                                        id: lastPoint.id,
+                                        lat: lastPoint.lat,
+                                        lng: lastPoint.lng,
                                       }
-                                    : null
-                                )}
+                                    : stay
+                                    ? {
+                                        id: "stay",
+                                        lat: stay.lat,
+                                        lng: stay.lng,
+                                      }
+                                    : null;
+
+                                  const legInfo = originPoint
+                                    ? describeLegConnection({
+                                        fromId: originPoint.id,
+                                        fromLat: originPoint.lat,
+                                        fromLng: originPoint.lng,
+                                        toId: stop.id,
+                                        toLat: stop.lat,
+                                        toLng: stop.lng,
+                                        locale,
+                                        provider: mapProvider,
+                                      })
+                                    : null;
+
+                                  lastPoint = {
+                                    id: stop.id,
+                                    lat: stop.lat,
+                                    lng: stop.lng,
+                                    plannedStart: stop.plannedStart,
+                                  };
+
+                                  return (
+                                    <div key={stop.id} className="space-y-4">
+                                      {legInfo && (
+                                        <div className="flex items-center gap-3 pl-3">
+                                          <span
+                                            className="h-5 w-[2px] rounded-full opacity-40"
+                                            style={{
+                                              backgroundColor:
+                                                day.themeColorHex,
+                                            }}
+                                          />
+                                          <a
+                                            href={legInfo.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                                          >
+                                            {legInfo.mode === "walking" ? (
+                                              <Footprints className="h-3.5 w-3.5 shrink-0 text-[#156F52]" />
+                                            ) : (
+                                              <TrainFront className="h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                                            )}
+                                            <span className="tabular-nums">
+                                              {legInfo.summary}
+                                            </span>
+                                          </a>
+                                        </div>
+                                      )}
+
+                                      {renderStopCard(
+                                        stop,
+                                        String(stepCounter),
+                                        day,
+                                        originPoint
+                                          ? {
+                                              lat: originPoint.lat,
+                                              lng: originPoint.lng,
+                                            }
+                                          : null
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             );
                           })}
@@ -2014,7 +2433,8 @@ export function TripWorkspace({
                     days={data.days}
                     visibleStops={visibleStops}
                     selectedDayId={selectedDayId}
-                    activeOption={activeOption}
+                    activeOption={activeDayEffectiveOpt}
+                    optionPrefs={optionPrefs}
                     itineraryOptions={itineraryOptions}
                     hoveredStopId={hoveredStopId}
                     selectedStopId={selectedStopId}
@@ -2094,7 +2514,8 @@ export function TripWorkspace({
             days={data.days}
             visibleStops={visibleStops}
             selectedDayId={selectedDayId}
-            activeOption={activeOption}
+            activeOption={activeDayEffectiveOpt}
+            optionPrefs={optionPrefs}
             itineraryOptions={itineraryOptions}
             hoveredStopId={hoveredStopId}
             selectedStopId={selectedStopId}
@@ -2159,6 +2580,28 @@ export function TripWorkspace({
           {t.discoverAi}
         </button>
       </nav>
+
+      {/* First-Visit / Re-Opened Onboarding Cards Overlay */}
+      {onboardingMode && (
+        <TripOnboardingOverlay
+          destinationName={data.trip.destinationName}
+          tripTitle={pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
+          itineraryOptions={itineraryOptions}
+          stops={data.stops}
+          hasParallelOptions={hasParallelOptions}
+          locale={locale}
+          t={t}
+          mode={onboardingMode}
+          initialName={travelerName}
+          currentDefault={optionPrefs.defaultOption}
+          onComplete={handleOnboardingComplete}
+          onClose={
+            onboardingMode === "cards_only"
+              ? () => setOnboardingMode(null)
+              : undefined
+          }
+        />
+      )}
 
       {/* Modals */}
       {showPinModal && (

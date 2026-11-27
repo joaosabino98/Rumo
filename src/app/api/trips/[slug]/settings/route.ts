@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { trips } from "@/db/schema";
+import { generateInviteCode, isOrganizerAuthenticated } from "@/lib/auth";
+
+const settingsSchema = z.object({
+  regenerateInviteCode: z.boolean().optional(),
+  organizerName: z.string().min(1).max(80).optional(),
+});
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  if (!(await isOrganizerAuthenticated(slug))) {
+    return NextResponse.json(
+      { error: "Organizer PIN required" },
+      { status: 401 }
+    );
+  }
+
+  const [trip] = await db
+    .select()
+    .from(trips)
+    .where(eq(trips.slug, slug))
+    .limit(1);
+  if (!trip) {
+    return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = settingsSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+  }
+
+  let nextInviteCode = trip.inviteCode;
+  if (parsed.data.regenerateInviteCode) {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = generateInviteCode(6);
+      const clash = await db
+        .select({ id: trips.id })
+        .from(trips)
+        .where(eq(trips.inviteCode, candidate))
+        .limit(1);
+      if (clash.length === 0) {
+        nextInviteCode = candidate;
+        break;
+      }
+    }
+  }
+
+  const nextOrganizerName =
+    parsed.data.organizerName !== undefined
+      ? parsed.data.organizerName.trim()
+      : trip.organizerName;
+
+  await db
+    .update(trips)
+    .set({
+      inviteCode: nextInviteCode,
+      organizerName: nextOrganizerName,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(trips.id, trip.id));
+
+  return NextResponse.json({
+    inviteCode: nextInviteCode,
+    organizerName: nextOrganizerName,
+  });
+}

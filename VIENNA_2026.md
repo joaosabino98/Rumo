@@ -8,6 +8,8 @@ Este ficheiro contém todos os dados reais, coordenadas aproximadas, logística 
 
 - **Título (`pt-PT` / `en`):** `Viena · Advento 2026` / `Vienna · Advent 2026`
 - **Destino:** Vienna, Austria (`48.2082, 16.3738`, timezone `Europe/Vienna`, código `AT`)
+- **Organizador:** `João Sabino`
+- **Código de Convite Inicial (`inviteCode`):** `mI8d10` (privado; exigido para entrar na viagem)
 - **Viajantes:** `9` pessoas
 - **Datas:** `2026-11-28` a `2026-12-02`
 - **Alojamento (`Stay`):**

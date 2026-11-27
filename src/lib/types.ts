@@ -12,6 +12,9 @@ export interface TripRow {
   startDate: string;
   endDate: string;
   defaultLocale: string;
+  isPublic: boolean;
+  organizerName: string;
+  inviteCode?: string | null;
   createdAt: string;
   updatedAt: string;
 }

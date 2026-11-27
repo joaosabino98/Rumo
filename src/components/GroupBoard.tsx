@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Archive, Check, MapPin, Plus, User } from "lucide-react";
 import type { DayRow, GroupSuggestionWithVotes } from "@/lib/types";
-import { GROUP_TRAVELERS, getInitials, type Dict, type Locale } from "@/lib/i18n";
+import { getInitials, type Dict, type Locale } from "@/lib/i18n";
 import { getSuggestionMedia } from "@/lib/media";
 
 interface GroupBoardProps {
@@ -193,24 +193,7 @@ export function GroupBoard({
               <label className="block text-xs font-semibold text-[var(--ink-primary)]">
                 {t.yourNamePrompt}
               </label>
-              <div className="flex flex-wrap gap-1.5">
-                {GROUP_TRAVELERS.map((member) => (
-                  <button
-                    key={member}
-                    type="button"
-                    onClick={() => {
-                      window.localStorage.setItem(NAME_KEY, member);
-                      setTravelerName(member);
-                      setNameInput(member);
-                      setEditingName(false);
-                    }}
-                    className="rounded-full border border-[var(--border-hairline)] bg-white px-3 py-1 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
-                  >
-                    {member}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2 pt-1">
+              <div className="flex gap-2">
                 <input
                   type="text"
                   value={nameInput}

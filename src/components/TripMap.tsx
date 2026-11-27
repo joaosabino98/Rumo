@@ -8,8 +8,10 @@ import type { DayRow, ItineraryOptionRow, StayRow, StopRow } from "@/lib/types";
 import {
   filterStopsForOption,
   formatEur,
+  getEffectiveDayOption,
   getOptionMeta,
   type OptionFilter,
+  type TripOptionPrefs,
 } from "@/lib/costs";
 import { buildNavigateUrl, type MapProvider } from "@/lib/maps";
 import type { Dict, Locale } from "@/lib/i18n";
@@ -23,6 +25,7 @@ interface TripMapProps {
   visibleStops: StopRow[];
   selectedDayId: string | "all";
   activeOption?: OptionFilter;
+  optionPrefs?: TripOptionPrefs;
   itineraryOptions?: ItineraryOptionRow[];
   hoveredStopId: string | null;
   selectedStopId: string | null;
@@ -45,6 +48,7 @@ export function TripMap({
   visibleStops,
   selectedDayId,
   activeOption = "compare",
+  optionPrefs,
   itineraryOptions = [],
   hoveredStopId,
   selectedStopId,
@@ -171,9 +175,19 @@ export function TripMap({
     const dayCounters = new Map<string, number>();
 
     for (const stop of visibleStops) {
-      const color = (stop.dayId && dayColorMap.get(stop.dayId)) || "#525D6E";
+      const dayOpt = optionPrefs
+        ? getEffectiveDayOption(stop.dayId, optionPrefs)
+        : activeOption;
+      const baseDayColor =
+        (stop.dayId && dayColorMap.get(stop.dayId)) || "#525D6E";
+      const color =
+        dayOpt === "compare" && stop.optionKey === "a"
+          ? "#8E1B2E"
+          : dayOpt === "compare" && stop.optionKey === "b"
+          ? "#156F52"
+          : baseDayColor;
       const trackSuffix =
-        activeOption === "compare" && stop.optionKey
+        dayOpt === "compare" && stop.optionKey
           ? stop.optionKey.toUpperCase()
           : "";
       const key = `${stop.dayId || "pool"}:${trackSuffix || "shared"}`;
@@ -186,7 +200,7 @@ export function TripMap({
       const labelText = stop.dayId
         ? trackSuffix
           ? `${stop.sortOrder}${trackSuffix}`
-          : String(activeOption === "compare" ? stop.sortOrder : num)
+          : String(dayOpt === "compare" ? stop.sortOrder : num)
         : "•";
 
       const isWide = labelText.length > 2;
@@ -198,7 +212,7 @@ export function TripMap({
       }px;padding:0 ${isWide ? 6 : 0}px;border-radius:9999px;background:${color};color:#FFFFFF;border:${
         isActive
           ? "3px solid #101826"
-          : stop.optionKey === "b" && activeOption === "compare"
+          : stop.optionKey === "b" && dayOpt === "compare"
           ? "2px dashed #FAF8F5"
           : "2px solid #FAF8F5"
       };box-shadow:0 4px 12px rgba(16,24,38,0.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${
@@ -232,30 +246,44 @@ export function TripMap({
         const dStops = visibleStops.filter((s) => s.dayId === dId);
         if (dStops.length === 0) continue;
 
+        const dayOpt = optionPrefs
+          ? getEffectiveDayOption(dId, optionPrefs)
+          : activeOption;
         const hasBranches =
-          activeOption === "compare" &&
+          dayOpt === "compare" &&
           dStops.some((s) => s.optionKey === "a" || s.optionKey === "b");
 
-        const tracksToDraw = hasBranches
+        const tracksToDraw: { stops: StopRow[]; color: string }[] = hasBranches
           ? [
-              filterStopsForOption(dStops, "a"),
-              filterStopsForOption(dStops, "b"),
+              {
+                stops: filterStopsForOption(dStops, "a"),
+                color: "#8E1B2E",
+              },
+              {
+                stops: filterStopsForOption(dStops, "b"),
+                color: "#156F52",
+              },
             ]
-          : [dStops];
+          : [
+              {
+                stops: dStops,
+                color: dayColorMap.get(dId) || "#141B26",
+              },
+            ];
 
-        for (const trackStops of tracksToDraw) {
+        for (const track of tracksToDraw) {
           const coords: [number, number][] = [];
           if (stay && selectedDayId !== "all") {
             coords.push([stay.lng, stay.lat]);
           }
-          for (const s of trackStops) {
+          for (const s of track.stops) {
             coords.push([s.lng, s.lat]);
           }
           if (coords.length >= 2) {
             features.push({
               type: "Feature",
               properties: {
-                color: dayColorMap.get(dId) || "#141B26",
+                color: track.color,
               },
               geometry: {
                 type: "LineString",
@@ -312,6 +340,7 @@ export function TripMap({
     visibleStops,
     selectedDayId,
     activeOption,
+    optionPrefs,
     hoveredStopId,
     selectedStopId,
     mapReady,

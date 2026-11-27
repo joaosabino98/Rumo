@@ -16,8 +16,12 @@ import {
   suggestionVotes,
   weatherCache,
 } from "@/db/schema";
-import { isOrganizerAuthenticated } from "@/lib/auth";
-import type { FullTripPayload, HourlyWeatherPoint } from "@/lib/types";
+import {
+  getUnlockedSlugs,
+  hasTripAccess,
+  isOrganizerAuthenticated,
+} from "@/lib/auth";
+import type { FullTripPayload, HourlyWeatherPoint, TripRow } from "@/lib/types";
 
 export async function ensureSeeded() {
   ensureSchema();
@@ -32,10 +36,55 @@ export async function listTrips() {
   return db.select().from(trips).orderBy(desc(trips.createdAt));
 }
 
-export async function loadTripBySlug(slug: string): Promise<FullTripPayload | null> {
+export async function getTripMetaBySlug(slug: string) {
+  await ensureSeeded();
+  const [trip] = await db
+    .select()
+    .from(trips)
+    .where(eq(trips.slug, slug))
+    .limit(1);
+  return trip ?? null;
+}
+
+export async function checkTripGate(
+  slug: string
+): Promise<"not_found" | "locked" | "allowed"> {
+  const trip = await getTripMetaBySlug(slug);
+  if (!trip) return "not_found";
+  const allowed = await hasTripAccess(trip.slug, trip.isPublic);
+  return allowed ? "allowed" : "locked";
+}
+
+export async function listAccessibleTrips(): Promise<TripRow[]> {
+  const all = await listTrips();
+  const unlocked = new Set(await getUnlockedSlugs());
+  const result: TripRow[] = [];
+
+  for (const t of all) {
+    const isOrg = await isOrganizerAuthenticated(t.slug);
+    if (t.isPublic || isOrg || unlocked.has(t.slug)) {
+      const { organizerPinHash: _h, inviteCode, ...rest } = t;
+      void _h;
+      result.push({
+        ...rest,
+        ...(isOrg ? { inviteCode } : {}),
+      });
+    }
+  }
+
+  return result;
+}
+
+export async function loadTripBySlug(
+  slug: string
+): Promise<FullTripPayload | null> {
   await ensureSeeded();
 
-  const [trip] = await db.select().from(trips).where(eq(trips.slug, slug)).limit(1);
+  const [trip] = await db
+    .select()
+    .from(trips)
+    .where(eq(trips.slug, slug))
+    .limit(1);
   if (!trip) return null;
 
   const [
@@ -69,7 +118,10 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
       .from(stops)
       .where(eq(stops.tripId, trip.id))
       .orderBy(asc(stops.sortOrder), asc(stops.plannedStart)),
-    db.select().from(passRecommendations).where(eq(passRecommendations.tripId, trip.id)),
+    db
+      .select()
+      .from(passRecommendations)
+      .where(eq(passRecommendations.tripId, trip.id)),
     db.select().from(tripAlerts).where(eq(tripAlerts.tripId, trip.id)),
     db
       .select()
@@ -86,9 +138,7 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
 
   const suggestionIds = suggestionsList.map((s) => s.id);
   const allVotes =
-    suggestionIds.length > 0
-      ? await db.select().from(suggestionVotes)
-      : [];
+    suggestionIds.length > 0 ? await db.select().from(suggestionVotes) : [];
 
   const votesBySuggestion = new Map<string, typeof allVotes>();
   for (const vote of allVotes) {
@@ -127,8 +177,12 @@ export async function loadTripBySlug(slug: string): Promise<FullTripPayload | nu
     };
   });
 
-  const { organizerPinHash: _hidden, ...publicTrip } = trip;
+  const { organizerPinHash: _hidden, inviteCode, ...restTrip } = trip;
   void _hidden;
+  const publicTrip: TripRow = {
+    ...restTrip,
+    ...(isOrganizer ? { inviteCode } : {}),
+  };
 
   return {
     trip: publicTrip,

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { groupSuggestions, suggestionVotes, trips } from "@/db/schema";
+import { hasTripAccess } from "@/lib/auth";
 import { getInitials } from "@/lib/i18n";
 import { searchPhotonPlaces } from "@/lib/photon";
 
@@ -26,6 +27,12 @@ export async function POST(
   const [trip] = await db.select().from(trips).where(eq(trips.slug, slug)).limit(1);
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+  }
+  if (!(await hasTripAccess(trip.slug, trip.isPublic))) {
+    return NextResponse.json(
+      { error: "Invitation code required" },
+      { status: 403 }
+    );
   }
 
   const body = await req.json().catch(() => null);

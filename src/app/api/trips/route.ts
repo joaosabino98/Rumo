@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { trips, stays, days } from "@/db/schema";
-import { ensureSeeded, listTrips } from "@/lib/trip-loader";
-import { hashPin, isOrganizerAuthenticated } from "@/lib/auth";
+import { ensureSeeded, listAccessibleTrips } from "@/lib/trip-loader";
+import {
+  TRIP_ACCESS_COOKIE,
+  createTripAccessToken,
+  generateInviteCode,
+  getUnlockedSlugs,
+  hashPin,
+  isOrganizerAuthenticated,
+} from "@/lib/auth";
 import { CLUSTER_COLORS } from "@/lib/i18n";
 
 const createTripSchema = z.object({
@@ -19,6 +27,7 @@ const createTripSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   defaultLocale: z.enum(["pt-PT", "en"]).default("pt-PT"),
+  organizerName: z.string().min(1).max(80).default(""),
   organizerPin: z.string().min(4).max(8).optional(),
   stayName: z.string().optional(),
   stayAddress: z.string().optional(),
@@ -28,12 +37,8 @@ const createTripSchema = z.object({
 });
 
 export async function GET() {
-  const all = await listTrips();
-  const safe = all.map(({ organizerPinHash: _h, ...t }) => {
-    void _h;
-    return t;
-  });
-  return NextResponse.json({ trips: safe });
+  const accessible = await listAccessibleTrips();
+  return NextResponse.json({ trips: accessible });
 }
 
 export async function POST(req: Request) {
@@ -67,6 +72,17 @@ export async function POST(req: Request) {
     .randomBytes(2)
     .toString("hex")}`;
 
+  let inviteCode = generateInviteCode(6);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const clash = await db
+      .select({ id: trips.id })
+      .from(trips)
+      .where(eq(trips.inviteCode, inviteCode))
+      .limit(1);
+    if (clash.length === 0) break;
+    inviteCode = generateInviteCode(6);
+  }
+
   await db.insert(trips).values({
     id,
     slug,
@@ -81,6 +97,9 @@ export async function POST(req: Request) {
     startDate: data.startDate,
     endDate: data.endDate,
     defaultLocale: data.defaultLocale,
+    isPublic: false,
+    inviteCode,
+    organizerName: data.organizerName.trim(),
     organizerPinHash: data.organizerPin ? hashPin(data.organizerPin) : null,
     createdAt: now,
     updatedAt: now,
@@ -100,7 +119,6 @@ export async function POST(req: Request) {
     });
   }
 
-  // Generate day rows between startDate and endDate (max 14 days)
   const start = new Date(`${data.startDate}T12:00:00Z`);
   const end = new Date(`${data.endDate}T12:00:00Z`);
   const dayCount = Math.min(
@@ -122,5 +140,17 @@ export async function POST(req: Request) {
     });
   }
 
-  return NextResponse.json({ id, slug }, { status: 201 });
+  const currentUnlocked = await getUnlockedSlugs();
+  const nextToken = createTripAccessToken([...currentUnlocked, slug]);
+
+  const res = NextResponse.json({ id, slug, inviteCode }, { status: 201 });
+  res.cookies.set(TRIP_ACCESS_COOKIE, nextToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure:
+      process.env.NODE_ENV === "production" && req.url.startsWith("https://"),
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  return res;
 }

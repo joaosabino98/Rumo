@@ -2,159 +2,241 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   CalendarDays,
-  ExternalLink,
-  GitFork,
-  Home,
+  Check,
+  Copy,
+  KeyRound,
   MapPin,
-  PlaneLanding,
-  PlaneTakeoff,
-  Sunset,
-  Ticket,
+  Plus,
   Users,
+  X,
 } from "lucide-react";
-import type { FullTripPayload, TripRow } from "@/lib/types";
-import {
-  computeDayOptionCost,
-  computeTripOptionRawCost,
-  formatEur,
-  getOptionMeta,
-} from "@/lib/costs";
-import {
-  dictionary,
-  formatShortDate,
-  pickLocale,
-  type Locale,
-} from "@/lib/i18n";
-import {
-  VIENNA_GALLERY,
-  getDayChapterPlace,
-  getDayHeroMedia,
-  localizeVenueName,
-} from "@/lib/media";
-import { WeatherIcon, formatTemp } from "./WeatherIcon";
+import type { TripRow } from "@/lib/types";
+import { dictionary, pickLocale, type Locale } from "@/lib/i18n";
+import { PinModal } from "./PinModal";
 
 interface HomeExperienceProps {
-  allTrips: TripRow[];
-  featuredPayload: FullTripPayload | null;
+  accessibleTrips: TripRow[];
+  initialIsOrganizer: boolean;
 }
 
 export function HomeExperience({
-  allTrips,
-  featuredPayload,
+  accessibleTrips,
+  initialIsOrganizer,
 }: HomeExperienceProps) {
-  const [locale, setLocale] = useState<Locale>(
-    featuredPayload?.trip.defaultLocale === "en" ? "en" : "pt-PT"
-  );
+  const router = useRouter();
+  const [locale, setLocale] = useState<Locale>("pt-PT");
+  const [isOrganizer, setIsOrganizer] = useState(initialIsOrganizer);
+
+  // Invite code form state
+  const [inviteCode, setInviteCode] = useState("");
+  const [inviteError, setInviteError] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+
+  // Create trip modal state
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [organizerName, setOrganizerName] = useState("");
+  const [tripTitle, setTripTitle] = useState("");
+  const [destination, setDestination] = useState("");
+  const [coords, setCoords] = useState<{
+    lat: number;
+    lng: number;
+    countryCode: string;
+  } | null>(null);
+  const [geoHits, setGeoHits] = useState<
+    { name: string; address: string; lat: number; lng: number; countryCode?: string }[]
+  >([]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [travelerCount, setTravelerCount] = useState(6);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createdTrip, setCreatedTrip] = useState<{
+    slug: string;
+    inviteCode: string;
+    copied: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("rumo_locale");
     if (saved === "pt-PT" || saved === "en") {
       setLocale(saved);
     }
+    const savedName = window.localStorage.getItem("rumo_traveler_name") || "";
+    if (savedName) setOrganizerName(savedName);
   }, []);
+
+  useEffect(() => {
+    if (!showCreateModal || coords) {
+      setGeoHits([]);
+      return;
+    }
+    const q = destination.trim();
+    if (q.length < 2) {
+      setGeoHits([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
+        if (res.ok) {
+          const json = await res.json();
+          setGeoHits(json.results?.slice(0, 4) ?? []);
+        }
+      } catch {
+        setGeoHits([]);
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [destination, coords, showCreateModal]);
 
   function switchLocale(next: Locale) {
     setLocale(next);
     window.localStorage.setItem("rumo_locale", next);
   }
 
-  const t = dictionary[locale];
-  const featured = featuredPayload?.trip ?? allTrips[0] ?? null;
-
-  if (!featured) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-6 text-center">
-        <p className="font-display text-2xl text-[var(--ink-primary)]">
-          Rumo
-        </p>
-      </div>
-    );
+  async function handleEnterWithCode(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = inviteCode.trim();
+    if (!cleaned) return;
+    setUnlocking(true);
+    setInviteError("");
+    try {
+      const res = await fetch("/api/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: cleaned }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.slug) {
+        setInviteError(dictionary[locale].invalidInviteCode);
+        setUnlocking(false);
+        return;
+      }
+      router.push(`/t/${json.slug}`);
+    } catch {
+      setInviteError(dictionary[locale].invalidInviteCode);
+      setUnlocking(false);
+    }
   }
 
-  const weatherByDate = new Map(
-    (featuredPayload?.weather ?? []).map((w) => [w.date, w])
-  );
-  const stay = featuredPayload?.stays[0] ?? null;
-  const arrivalLeg =
-    featuredPayload?.transportLegs.find((l) => l.direction === "arrival") ??
-    null;
-  const departureLeg =
-    featuredPayload?.transportLegs.find((l) => l.direction === "departure") ??
-    null;
+  function handleStartCreateClick() {
+    if (!isOrganizer) {
+      setShowPinModal(true);
+      return;
+    }
+    setCreatedTrip(null);
+    setCreateError("");
+    setShowCreateModal(true);
+  }
 
-  const chapterCards = (featuredPayload?.days ?? []).map((day) => {
-    const media = getDayHeroMedia(day.dayIndex);
-    const shortDate = formatShortDate(day.date, locale);
-    const weather = weatherByDate.get(day.date);
-    const dayStops = (featuredPayload?.stops ?? []).filter(
-      (s) => s.dayId === day.id
-    );
-    const stopCount = dayStops.filter((s) => s.optionKey !== "b").length;
-    const costA = computeDayOptionCost(dayStops, "a");
-    const costB = computeDayOptionCost(dayStops, "b");
-    return {
-      day,
-      media,
-      shortDate,
-      weather,
-      stopCount,
-      costA,
-      costB,
-    };
-  });
+  async function handleCreateTrip(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tripTitle.trim() || !destination.trim() || !startDate || !endDate) {
+      return;
+    }
+    setCreating(true);
+    setCreateError("");
+    try {
+      let resolvedCoords = coords;
+      if (!resolvedCoords) {
+        const geoRes = await fetch(
+          `/api/geocode?q=${encodeURIComponent(destination.trim())}`
+        );
+        if (geoRes.ok) {
+          const geoJson = await geoRes.json();
+          const first = geoJson.results?.[0];
+          if (first) {
+            resolvedCoords = {
+              lat: first.lat,
+              lng: first.lng,
+              countryCode: (first.countryCode || "EU").toUpperCase().slice(0, 4),
+            };
+          }
+        }
+      }
 
-  const itineraryOptions = featuredPayload?.itineraryOptions ?? [];
-  const hasParallelOptions = (featuredPayload?.stops ?? []).some(
-    (s) => s.dayId && (s.optionKey === "a" || s.optionKey === "b")
-  );
-  const optA = getOptionMeta(itineraryOptions, "a", locale);
-  const optB = getOptionMeta(itineraryOptions, "b", locale);
-  const rawCostA = computeTripOptionRawCost(featuredPayload?.stops ?? [], "a");
-  const rawCostB = computeTripOptionRawCost(featuredPayload?.stops ?? [], "b");
+      const res = await fetch("/api/trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          titlePt: tripTitle.trim(),
+          titleEn: tripTitle.trim(),
+          destinationName: destination.trim(),
+          centerLat: resolvedCoords?.lat ?? 48.2082,
+          centerLng: resolvedCoords?.lng ?? 16.3738,
+          countryCode: resolvedCoords?.countryCode ?? "EU",
+          travelerCount: Number(travelerCount) || 2,
+          startDate,
+          endDate,
+          defaultLocale: locale,
+          organizerName: organizerName.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.slug || !json.inviteCode) {
+        setCreateError(json.error || "Could not create trip.");
+        setCreating(false);
+        return;
+      }
 
-  const secondaryTrips = allTrips.filter((tr) => tr.id !== featured.id);
+      if (organizerName.trim()) {
+        window.localStorage.setItem("rumo_traveler_name", organizerName.trim());
+      }
+
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(json.inviteCode);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+
+      setCreatedTrip({
+        slug: json.slug,
+        inviteCode: json.inviteCode,
+        copied,
+      });
+      router.refresh();
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const t = dictionary[locale];
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      {/* Full-bleed Atmospheric Cover Hero */}
-      <section className="relative flex min-h-[84vh] flex-col justify-between overflow-hidden bg-[var(--bg-night)] text-white">
-        <img
-          src={VIENNA_GALLERY.grabenLights.src}
-          alt={
-            locale === "pt-PT"
-              ? VIENNA_GALLERY.grabenLights.altPt
-              : VIENNA_GALLERY.grabenLights.altEn
-          }
-          className="rumo-hero-photo absolute inset-0 h-full w-full object-cover"
-          style={{ objectPosition: VIENNA_GALLERY.grabenLights.focalPoint }}
-        />
-        {/* Cinematic dusk vignette for crisp legibility without washing out the chandeliers */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B111C] via-[#0B111C]/50 to-[#0B111C]/30" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0B111C]/75 via-[#0B111C]/25 to-transparent" />
+    <div className="flex min-h-screen flex-col justify-between bg-[var(--bg-night)] text-white">
+      {/* Subtle Atmospheric Dusk Canvas */}
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_18%,rgba(230,194,122,0.15),transparent_55%),radial-gradient(circle_at_15%_82%,rgba(142,27,46,0.24),transparent_50%)]" />
 
-        {/* Top Floating Masthead */}
-        <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-6 sm:px-10">
-          <div className="flex items-baseline gap-3">
-            <span className="font-display text-2xl font-medium tracking-tight text-white">
-              Rumo
-            </span>
-            <span className="hidden text-xs text-white/70 sm:inline">
-              {locale === "pt-PT"
-                ? "Caderno de viagem colaborativo"
-                : "Collaborative travel journal"}
-            </span>
-          </div>
+      {/* Top Masthead */}
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 sm:px-10">
+        <span className="font-display text-2xl font-medium tracking-tight text-white">
+          Rumo
+        </span>
 
-          <div className="inline-flex rounded-full border border-white/20 bg-black/30 p-0.5 text-xs font-medium backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleStartCreateClick}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/8 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-white/16"
+          >
+            <Plus className="h-3.5 w-3.5 text-[#E6C27A]" />
+            {t.createTripTitle}
+          </button>
+
+          <div className="inline-flex rounded-full border border-white/18 bg-white/8 p-0.5 text-xs font-medium backdrop-blur-md">
             <button
               type="button"
               onClick={() => switchLocale("pt-PT")}
               className={`rounded-full px-3 py-1 transition-colors ${
                 locale === "pt-PT"
                   ? "bg-white text-[#141B26]"
-                  : "text-white/80 hover:text-white"
+                  : "text-white/75 hover:text-white"
               }`}
             >
               PT
@@ -165,521 +247,317 @@ export function HomeExperience({
               className={`rounded-full px-3 py-1 transition-colors ${
                 locale === "en"
                   ? "bg-white text-[#141B26]"
-                  : "text-white/80 hover:text-white"
+                  : "text-white/75 hover:text-white"
               }`}
             >
               EN
             </button>
           </div>
-        </header>
-
-        {/* Cover Story Headline & Primary Invitation */}
-        <div className="relative z-10 mx-auto w-full max-w-7xl px-6 pb-12 pt-20 sm:px-10 sm:pb-16">
-          <div className="max-w-2xl">
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium tabular-nums text-white/85">
-              <span>{featured.destinationName}</span>
-              <span aria-hidden="true" className="text-white/40">
-                /
-              </span>
-              <span>
-                {locale === "pt-PT"
-                  ? "28 de novembro a 2 de dezembro de 2026"
-                  : "28 November – 2 December 2026"}
-              </span>
-              <span aria-hidden="true" className="text-white/40">
-                /
-              </span>
-              <span>
-                {featured.travelerCount} {t.travelers}
-              </span>
-            </p>
-
-            <h1 className="mt-3 font-display text-4xl font-medium leading-[1.05] text-white sm:text-6xl lg:text-[4.25rem]">
-              {pickLocale(locale, featured.titlePt, featured.titleEn)}
-            </h1>
-
-            <p className="mt-5 max-w-[52ch] text-base leading-relaxed text-white/85 sm:text-lg">
-              {locale === "pt-PT"
-                ? "Salões barrocos, cafés imperiais e mercados iluminados ao cair da tarde."
-                : "Gilded Baroque halls, historic coffeehouses, and glowing Advent squares at dusk."}
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                href={`/t/${featured.slug}`}
-                className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3.5 text-sm font-semibold text-[#141B26] shadow-lg transition-transform hover:scale-[1.01] hover:bg-[#FAF8F5]"
-              >
-                {locale === "pt-PT"
-                  ? "Entrar na viagem"
-                  : "Enter the experience"}
-              </Link>
-
-              <Link
-                href={`/t/${featured.slug}?tab=passes`}
-                className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-3.5 text-sm font-medium text-white backdrop-blur-md transition-colors hover:bg-white/20"
-              >
-                <Ticket className="h-4 w-4 text-[#E6C27A]" />
-                {locale === "pt-PT"
-                  ? "Ver voos, estadia e passes"
-                  : "View flights, stay & passes"}
-              </Link>
-            </div>
-          </div>
         </div>
-      </section>
+      </header>
 
-      {/* Chapter Gallery: 5 Days as Photographic Portraits */}
-      {chapterCards.length > 0 && (
-        <section className="mx-auto max-w-7xl px-6 py-16 sm:px-10 sm:py-20">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-            <div>
-              <h2 className="font-display text-3xl font-medium text-[var(--ink-primary)] sm:text-4xl">
-                {locale === "pt-PT"
-                  ? "A viagem em cinco capítulos"
-                  : "The journey in five chapters"}
-              </h2>
-              <p className="mt-2 max-w-[54ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
-                {locale === "pt-PT"
-                  ? "Bairros vizinhos agrupados por dia, da luz da manhã aos mercados noturnos."
-                  : "Neighboring districts grouped by day, from crisp daylight to lit evening squares."}
-              </p>
-            </div>
-            <Link
-              href={`/t/${featured.slug}?day=all`}
-              className="text-sm font-semibold text-[var(--accent-garnet)] hover:underline"
-            >
-              {locale === "pt-PT"
-                ? "Ver mapa completo dos 5 dias"
-                : "View full 5-day map"}
-            </Link>
+      {/* Main Invitation Portal */}
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-6 py-12 sm:px-10">
+        <div className="rumo-fade-up w-full max-w-md rounded-3xl border border-white/14 bg-white/[0.06] p-7 shadow-2xl backdrop-blur-xl sm:p-9">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/10 text-[#E6C27A]">
+            <KeyRound className="h-5 w-5" />
           </div>
 
-          <div className="mt-9 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-            {chapterCards.map(
-              ({ day, media, shortDate, weather, stopCount, costA, costB }) => {
-                const placeCue = getDayChapterPlace(day.dayIndex, locale);
-                const costLabel =
-                  Math.abs(costA - costB) > 0.05
-                    ? `${formatEur(costB, locale)} – ${formatEur(costA, locale)}`
-                    : formatEur(costA, locale);
-                return (
-                  <Link
-                    key={day.id}
-                    href={`/t/${featured.slug}?day=${day.id}`}
-                    className="group relative flex aspect-[4/5] flex-col justify-end overflow-hidden rounded-2xl bg-[var(--bg-night)] p-5 text-white shadow-sm"
-                  >
-                    <img
-                      src={media.src}
-                      alt={locale === "pt-PT" ? media.altPt : media.altEn}
-                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-                      style={{ objectPosition: media.focalPoint }}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0C1320]/95 via-[#0C1320]/40 to-transparent" />
+          <h1 className="mt-5 font-display text-3xl font-medium leading-tight text-white sm:text-4xl">
+            {t.inviteHeadline}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-white/75">
+            {t.invitePrompt}
+          </p>
 
-                    <div className="relative z-10">
-                      <div className="flex items-center justify-between gap-2 text-xs font-medium tabular-nums text-white/80">
-                        <span>
-                          {shortDate.weekday}, {shortDate.dayNum}{" "}
-                          {shortDate.month}
-                        </span>
-                        {weather && (
-                          <span className="inline-flex items-center gap-1">
-                            <WeatherIcon
-                              code={weather.weatherCode}
-                              className="h-3.5 w-3.5"
-                            />
-                            {Math.round(weather.tempMax)}° /{" "}
-                            {Math.round(weather.tempMin)}°
-                          </span>
-                        )}
-                      </div>
+          <form onSubmit={handleEnterWithCode} className="mt-6 space-y-3.5">
+            <input
+              type="text"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={12}
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              placeholder={t.invitePlaceholder}
+              className="w-full rounded-2xl border border-white/20 bg-black/30 px-4 py-3.5 text-base font-semibold tracking-[0.14em] tabular-nums text-white placeholder:font-normal placeholder:tracking-normal placeholder:text-white/40 outline-none transition-colors focus:border-[#E6C27A] focus:bg-black/45"
+            />
 
-                      <h3 className="mt-2 font-display text-xl font-medium leading-snug text-white">
-                        {placeCue ||
-                          pickLocale(locale, day.titlePt, day.titleEn)}
-                      </h3>
-
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-white/75">
-                        {pickLocale(locale, day.summaryPt, day.summaryEn)}
-                      </p>
-
-                      <div className="mt-4 flex items-center justify-between border-t border-white/15 pt-3 text-xs font-medium tabular-nums text-white/85">
-                        <span>
-                          {stopCount}{" "}
-                          {locale === "pt-PT"
-                            ? stopCount === 1
-                              ? "paragem"
-                              : "paragens"
-                            : stopCount === 1
-                            ? "stop"
-                            : "stops"}{" "}
-                          · {costLabel}
-                        </span>
-                        <span className="text-[#E6C27A] group-hover:underline">
-                          {locale === "pt-PT" ? "Abrir" : "Open"}
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              }
+            {inviteError && (
+              <p className="text-xs font-medium text-[#FCA5A5]">{inviteError}</p>
             )}
-          </div>
 
-          {hasParallelOptions && (
-            <div className="mt-8 grid gap-4 md:grid-cols-2">
-              {(
-                [
-                  {
-                    key: "a" as const,
-                    meta: optA,
-                    raw: rawCostA,
-                    accent: "#8E1B2E",
-                  },
-                  {
-                    key: "b" as const,
-                    meta: optB,
-                    raw: rawCostB,
-                    accent: "#156F52",
-                  },
-                ]
-              ).map(({ key, meta, raw, accent }) => {
-                const displayTotal = meta.row?.passAdjustedTotalEur ?? raw;
-                return (
-                  <Link
-                    key={key}
-                    href={`/t/${featured.slug}?opt=${key}`}
-                    className="group flex items-start justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--ink-primary)]"
-                  >
-                    <div>
-                      <span
-                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold"
-                        style={{
-                          backgroundColor: `${accent}15`,
-                          color: accent,
-                        }}
-                      >
-                        <GitFork className="h-3 w-3" />
-                        {meta.label}
+            <button
+              type="submit"
+              disabled={unlocking || inviteCode.trim().length < 4}
+              className="w-full rounded-full bg-white py-3.5 text-sm font-semibold text-[#141B26] shadow-lg transition-transform hover:scale-[1.01] hover:bg-[#FAF8F5] disabled:opacity-50"
+            >
+              {unlocking ? "..." : t.enterWithCode}
+            </button>
+          </form>
+        </div>
+
+        {/* Unlocked Trips on This Device */}
+        {accessibleTrips.length > 0 && (
+          <section className="mt-12 w-full max-w-3xl">
+            <h2 className="text-center text-xs font-medium text-white/60">
+              {t.unlockedTripsTitle}
+            </h2>
+            <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
+              {accessibleTrips.map((trip) => (
+                <Link
+                  key={trip.id}
+                  href={`/t/${trip.slug}`}
+                  className="group flex flex-col justify-between rounded-2xl border border-white/14 bg-white/[0.06] p-5 backdrop-blur-md transition-all hover:border-white/35 hover:bg-white/[0.1]"
+                >
+                  <div>
+                    <h3 className="font-display text-xl font-medium text-white group-hover:text-[#E6C27A]">
+                      {pickLocale(locale, trip.titlePt, trip.titleEn)}
+                    </h3>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-white/70">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5" />
+                        {trip.destinationName}
                       </span>
-                      {meta.tagline && (
-                        <p className="mt-2 max-w-[48ch] text-xs leading-relaxed text-[var(--ink-secondary)]">
-                          {meta.tagline}
-                        </p>
-                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        {trip.startDate} – {trip.endDate}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="h-3.5 w-3.5" />
+                        {trip.travelerCount}
+                      </span>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <div className="font-display text-xl font-medium tabular-nums text-[var(--ink-primary)]">
-                        {formatEur(displayTotal, locale)}
-                      </div>
-                      <div className="text-[11px] text-[var(--ink-secondary)]">
-                        {meta.row?.passAdjustedTotalEur
-                          ? t.withRecommendedPasses
-                          : t.perPerson}
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
+                  </div>
+                </Link>
+              ))}
             </div>
-          )}
-        </section>
+          </section>
+        )}
+      </main>
+
+      <footer className="h-6" />
+
+      {/* Organizer PIN Modal for Trip Creation */}
+      {showPinModal && (
+        <PinModal
+          slug="global"
+          t={t}
+          onClose={() => setShowPinModal(false)}
+          onUnlocked={() => {
+            setShowPinModal(false);
+            setIsOrganizer(true);
+            setCreatedTrip(null);
+            setShowCreateModal(true);
+          }}
+        />
       )}
 
-      {/* Editorial Moments Mosaic: Food, Night Art & Imperial Atmosphere */}
-      <section className="border-t border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 py-16 sm:py-20">
-        <div className="mx-auto max-w-7xl px-6 sm:px-10">
-          <div className="max-w-xl">
-            <h2 className="font-display text-3xl font-medium text-[var(--ink-primary)] sm:text-4xl">
-              {locale === "pt-PT"
-                ? "Momentos que definem esta viagem"
-                : "Moments that define this trip"}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
-              {locale === "pt-PT"
-                ? "Experiências escolhidas para viver em grupo."
-                : "Shared highlights at the heart of the route."}
-            </p>
-          </div>
-
-          <div className="mt-10 grid gap-6 lg:grid-cols-12">
-            {/* Large left feature */}
-            <Link
-              href={`/t/${featured.slug}?day=day-viena-2`}
-              className="group overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xs lg:col-span-7"
-            >
-              <div className="aspect-[16/10] overflow-hidden">
-                <img
-                  src={VIENNA_GALLERY.vytopnaTrain.src}
-                  alt={
-                    locale === "pt-PT"
-                      ? VIENNA_GALLERY.vytopnaTrain.altPt
-                      : VIENNA_GALLERY.vytopnaTrain.altEn
-                  }
-                  className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-                />
-              </div>
-              <div className="p-6 sm:p-7">
-                <p className="text-xs font-medium tabular-nums text-[var(--accent-garnet)]">
-                  {locale === "pt-PT"
-                    ? "Domingo, 29 Nov · 13:15 · Naschmarkt"
-                    : "Sunday, 29 Nov · 13:15 · Naschmarkt"}
-                </p>
-                <h3 className="mt-1.5 font-display text-2xl font-medium text-[var(--ink-primary)]">
-                  {locale === "pt-PT"
-                    ? "Almoço servido por comboios em miniatura na Výtopna"
-                    : "Group lunch delivered by miniature trains at Výtopna"}
-                </h3>
-                <p className="mt-2 max-w-[56ch] text-sm leading-relaxed text-[var(--ink-secondary)]">
-                  {locale === "pt-PT"
-                    ? "Carris de mesa até ao grupo entre Schönbrunn e a tarde no Prater."
-                    : "Tabletop railway service between Schönbrunn and the evening at Prater."}
-                </p>
-              </div>
-            </Link>
-
-            {/* Two stacked right vignettes */}
-            <div className="grid gap-6 lg:col-span-5">
-              <Link
-                href={`/t/${featured.slug}?day=day-viena-1`}
-                className="group grid overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xs sm:grid-cols-5 lg:grid-cols-1 xl:grid-cols-5"
+      {/* Create Trip & Auto-Copied Invite Code Modal */}
+      {showCreateModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B111C]/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--ink-primary)] shadow-2xl sm:p-7">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
+                {createdTrip ? t.tripCreatedTitle : t.createTripTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)]"
+                aria-label={t.close}
               >
-                <div className="aspect-[16/10] overflow-hidden sm:col-span-2 lg:aspect-[16/9] xl:col-span-2 xl:aspect-auto">
-                  <img
-                    src={VIENNA_GALLERY.demelKaiserschmarrn.src}
-                    alt={
-                      locale === "pt-PT"
-                        ? VIENNA_GALLERY.demelKaiserschmarrn.altPt
-                        : VIENNA_GALLERY.demelKaiserschmarrn.altEn
-                    }
-                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
-                  />
-                </div>
-                <div className="flex flex-col justify-center p-5 sm:col-span-3 xl:col-span-3">
-                  <p className="text-xs font-medium tabular-nums text-[var(--accent-garnet)]">
-                    {locale === "pt-PT"
-                      ? "Sábado · Kohlmarkt 14"
-                      : "Saturday · Kohlmarkt 14"}
-                  </p>
-                  <h3 className="mt-1 font-display text-xl font-medium text-[var(--ink-primary)]">
-                    {locale === "pt-PT"
-                      ? "Kaiserschmarrn quente no Café Demel"
-                      : "Warm Kaiserschmarrn at Café Demel"}
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    {locale === "pt-PT"
-                      ? "Pedido diretamente na janela rápida da pastelaria imperial a meio do passeio sob os lustres do Graben."
-                      : "Ordered warm from the imperial bakery's express window mid-stroll beneath the Graben chandeliers."}
-                  </p>
-                </div>
-              </Link>
-
-              <Link
-                href={`/t/${featured.slug}?day=day-viena-3`}
-                className="group grid overflow-hidden rounded-2xl bg-[var(--bg-surface)] shadow-2xs sm:grid-cols-5 lg:grid-cols-1 xl:grid-cols-5"
-              >
-                <div className="aspect-[16/10] overflow-hidden sm:col-span-2 lg:aspect-[16/9] xl:col-span-2 xl:aspect-auto">
-                  <img
-                    src={VIENNA_GALLERY.votivkircheLights.src}
-                    alt={
-                      locale === "pt-PT"
-                        ? VIENNA_GALLERY.votivkircheLights.altPt
-                        : VIENNA_GALLERY.votivkircheLights.altEn
-                    }
-                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
-                  />
-                </div>
-                <div className="flex flex-col justify-center p-5 sm:col-span-3 xl:col-span-3">
-                  <p className="text-xs font-medium tabular-nums text-[var(--accent-garnet)]">
-                    {locale === "pt-PT"
-                      ? "Segunda · Votivkirche & Rathausplatz"
-                      : "Monday · Votivkirche & Rathausplatz"}
-                  </p>
-                  <h3 className="mt-1 font-display text-xl font-medium text-[var(--ink-primary)]">
-                    {locale === "pt-PT"
-                      ? "Light of Creation e patinagem entre árvores"
-                      : "Light of Creation & skating through the park"}
-                  </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                    {locale === "pt-PT"
-                      ? "Luz e som nas abóbadas neogóticas às 16:30, seguidos dos trilhos de gelo iluminados na Câmara Municipal."
-                      : "Immersive light and sound inside neo-Gothic vaults at 16:30, followed by lit ice trails at City Hall."}
-                  </p>
-                </div>
-              </Link>
+                <X className="h-4 w-4" />
+              </button>
             </div>
-          </div>
-        </div>
-      </section>
 
-      {/* Basecamp & Flight Logistics Glance */}
-      {(stay || arrivalLeg || departureLeg) && (
-        <section className="mx-auto max-w-7xl px-6 py-16 sm:px-10">
-          <div className="grid gap-6 lg:grid-cols-3">
-            {stay && (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-secondary)]">
-                  <Home className="h-4 w-4 text-[var(--accent-garnet)]" />
-                  <span>{t.stayAnchor}</span>
-                </div>
-                <h3 className="mt-2 font-display text-xl font-medium text-[var(--ink-primary)]">
-                  {stay.externalUrl ? (
-                    <a
-                      href={stay.externalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="transition-colors hover:text-[var(--accent-garnet)] hover:underline"
+            {createdTrip ? (
+              <div className="mt-5 space-y-5">
+                <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/70 p-5 text-center">
+                  <p className="text-xs font-medium text-[var(--ink-secondary)]">
+                    {t.inviteCodeLabel}
+                  </p>
+                  <p className="mt-2 font-sans text-3xl font-bold tracking-[0.2em] tabular-nums text-[var(--ink-primary)]">
+                    {createdTrip.inviteCode}
+                  </p>
+                  <div className="mt-3 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard
+                          ?.writeText(createdTrip.inviteCode)
+                          .catch(() => {});
+                        setCreatedTrip((prev) =>
+                          prev ? { ...prev, copied: true } : null
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
                     >
-                      {localizeVenueName(stay.name, locale)}
-                    </a>
-                  ) : (
-                    localizeVenueName(stay.name, locale)
-                  )}
-                </h3>
-                <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
-                  <MapPin className="h-3.5 w-3.5 shrink-0" />
-                  {stay.address}
-                </p>
-                <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {pickLocale(locale, stay.checkInNotePt, stay.checkInNoteEn)}
-                </p>
-                {stay.externalUrl && (
-                  <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
-                    <a
-                      href={stay.externalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      {t.stayWebsite}
-                    </a>
+                      {createdTrip.copied ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[#156F52]" />
+                          {t.inviteCopied}
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          {t.copyInviteCode}
+                        </>
+                      )}
+                    </button>
                   </div>
+                </div>
+
+                {createdTrip.copied && (
+                  <p className="text-center text-xs text-[#156F52]">
+                    {t.inviteAutoCopied}
+                  </p>
                 )}
-              </div>
-            )}
 
-            {arrivalLeg && (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-                <div className="flex items-center justify-between text-xs font-semibold text-[var(--ink-secondary)]">
-                  <span className="inline-flex items-center gap-2">
-                    <PlaneLanding className="h-4 w-4 text-[#156F52]" />
-                    {t.arrival}
-                  </span>
-                  <span className="tabular-nums text-[var(--ink-primary)]">
-                    {arrivalLeg.code}
-                  </span>
-                </div>
-                <h3 className="mt-2 font-display text-xl font-medium tabular-nums text-[var(--ink-primary)]">
-                  {arrivalLeg.departureTime.slice(11, 16)} →{" "}
-                  {arrivalLeg.arrivalTime.slice(11, 16)}
-                </h3>
-                <p className="mt-1 text-xs text-[var(--ink-secondary)]">
-                  {arrivalLeg.terminalOrStation}
-                </p>
-                <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {pickLocale(
-                    locale,
-                    arrivalLeg.transferSummaryPt,
-                    arrivalLeg.transferSummaryEn
-                  )}
-                </p>
-              </div>
-            )}
-
-            {departureLeg && (
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6">
-                <div className="flex items-center justify-between text-xs font-semibold text-[var(--ink-secondary)]">
-                  <span className="inline-flex items-center gap-2">
-                    <PlaneTakeoff className="h-4 w-4 text-[#18649A]" />
-                    {t.departure}
-                  </span>
-                  <span className="tabular-nums text-[var(--ink-primary)]">
-                    {departureLeg.code}
-                  </span>
-                </div>
-                <h3 className="mt-2 font-display text-xl font-medium tabular-nums text-[var(--ink-primary)]">
-                  {departureLeg.departureTime.slice(11, 16)} →{" "}
-                  {departureLeg.arrivalTime.slice(11, 16)}
-                </h3>
-                <p className="mt-1 text-xs text-[var(--ink-secondary)]">
-                  {departureLeg.terminalOrStation}
-                </p>
-                <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                  {pickLocale(
-                    locale,
-                    departureLeg.transferSummaryPt,
-                    departureLeg.transferSummaryEn
-                  )}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {featuredPayload?.weather[0] && (() => {
-            const minTemp = Math.min(
-              ...featuredPayload.weather.map((w) => w.tempMin)
-            );
-            const maxTemp = Math.max(
-              ...featuredPayload.weather.map((w) => w.tempMax)
-            );
-            return (
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-6 py-4 text-xs text-white/85">
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
-                  <span className="inline-flex items-center gap-2 font-medium text-white">
-                    <Sunset className="h-4 w-4 text-[#E6C27A]" />
-                    {t.sunsetAt} ~{featuredPayload.weather[0].sunset}
-                  </span>
-                  <span>
-                    {formatTemp(minTemp)} – {formatTemp(maxTemp)}
-                  </span>
-                </div>
                 <Link
-                  href={`/t/${featured.slug}`}
-                  className="font-semibold text-[#E6C27A] hover:underline"
+                  href={`/t/${createdTrip.slug}`}
+                  className="block w-full rounded-full bg-[var(--ink-primary)] py-3 text-center text-xs font-semibold text-white hover:bg-[#243044]"
                 >
                   {t.openTrip}
                 </Link>
               </div>
-            );
-          })()}
-        </section>
-      )}
+            ) : (
+              <form onSubmit={handleCreateTrip} className="mt-4 space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={organizerName}
+                  onChange={(e) => setOrganizerName(e.target.value)}
+                  placeholder={t.organizerNameLabel}
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
+                />
 
-      {/* Additional Trips Shelf (if user creates extra trips) */}
-      {secondaryTrips.length > 0 && (
-        <section className="mx-auto max-w-7xl border-t border-[var(--border-hairline)] px-6 py-12 sm:px-10">
-          <h2 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
-            {t.trips}
-          </h2>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {secondaryTrips.map((trip) => (
-              <Link
-                key={trip.id}
-                href={`/t/${trip.slug}`}
-                className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--ink-primary)]"
-              >
-                <h3 className="font-display text-xl font-medium text-[var(--ink-primary)]">
-                  {pickLocale(locale, trip.titlePt, trip.titleEn)}
-                </h3>
-                <div className="mt-2 flex flex-wrap gap-3 text-xs tabular-nums text-[var(--ink-secondary)]">
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" />
-                    {trip.destinationName}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    {trip.startDate} – {trip.endDate}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="h-3.5 w-3.5" />
-                    {trip.travelerCount}
-                  </span>
+                <input
+                  type="text"
+                  required
+                  value={tripTitle}
+                  onChange={(e) => setTripTitle(e.target.value)}
+                  placeholder={t.tripTitleLabel}
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
+                />
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    value={destination}
+                    onChange={(e) => {
+                      setDestination(e.target.value);
+                      setCoords(null);
+                    }}
+                    placeholder={t.destinationLabel}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
+                  />
+                  {geoHits.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full z-20 mt-1 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white shadow-xl">
+                      {geoHits.map((h, i) => (
+                        <button
+                          key={`${h.lat}-${h.lng}-${i}`}
+                          type="button"
+                          onClick={() => {
+                            setDestination(h.name);
+                            setCoords({
+                              lat: h.lat,
+                              lng: h.lng,
+                              countryCode: (h.countryCode || "EU")
+                                .toUpperCase()
+                                .slice(0, 4),
+                            });
+                            setGeoHits([]);
+                          }}
+                          className="flex w-full items-start gap-2 px-3.5 py-2 text-left text-xs hover:bg-[var(--bg-canvas)]"
+                        >
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                          <span>
+                            <strong className="block font-semibold text-[var(--ink-primary)]">
+                              {h.name}
+                            </strong>
+                            <span className="text-[11px] text-[var(--ink-secondary)]">
+                              {h.address}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </Link>
-            ))}
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ink-secondary)]">
+                      {t.startDateLabel}
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[var(--ink-secondary)]">
+                      {t.endDateLabel}
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--ink-secondary)]">
+                    {t.travelers}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={travelerCount}
+                    onChange={(e) => setTravelerCount(Number(e.target.value))}
+                    className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
+                  />
+                </div>
+
+                {createError && (
+                  <p className="text-xs font-medium text-[#8E1B2E]">
+                    {createError}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(false)}
+                    className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)]"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creating}
+                    className="rounded-full bg-[var(--ink-primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+                  >
+                    {creating ? "..." : t.createTripAction}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
-        </section>
+        </div>
       )}
     </div>
   );

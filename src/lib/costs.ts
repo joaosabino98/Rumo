@@ -1,7 +1,12 @@
-import type { ItineraryOptionRow, StopRow } from "./types";
+import type { DayRow, ItineraryOptionRow, StopRow } from "./types";
 import type { Locale } from "./i18n";
 
 export type OptionFilter = "a" | "b" | "compare";
+
+export interface TripOptionPrefs {
+  defaultOption: OptionFilter;
+  dayOverrides: Record<string, OptionFilter>;
+}
 
 export type DaySegment =
   | {
@@ -25,12 +30,43 @@ export function formatEur(amount: number, locale: Locale): string {
   return `€${formatted}`;
 }
 
+export function getEffectiveDayOption(
+  dayId: string | null | undefined,
+  prefs: TripOptionPrefs
+): OptionFilter {
+  if (dayId && prefs.dayOverrides[dayId]) {
+    return prefs.dayOverrides[dayId];
+  }
+  return prefs.defaultOption;
+}
+
 export function filterStopsForOption(
   stops: StopRow[],
   filter: OptionFilter
 ): StopRow[] {
   if (filter === "compare") return stops;
   return stops.filter((s) => !s.optionKey || s.optionKey === filter);
+}
+
+export function filterStopsForPrefs(
+  stops: StopRow[],
+  prefs: TripOptionPrefs,
+  selectedDayId: string | "all"
+): StopRow[] {
+  if (selectedDayId !== "all") {
+    const eff = getEffectiveDayOption(selectedDayId, prefs);
+    return filterStopsForOption(
+      stops.filter((s) => s.dayId === selectedDayId),
+      eff
+    );
+  }
+
+  return stops.filter((s) => {
+    if (!s.dayId) return false;
+    const eff = getEffectiveDayOption(s.dayId, prefs);
+    if (eff === "compare") return true;
+    return !s.optionKey || s.optionKey === eff;
+  });
 }
 
 export function dayHasFork(dayStops: StopRow[]): boolean {
@@ -61,6 +97,48 @@ export function computeTripOptionRawCost(
     }
   }
   return Math.round(sum * 100) / 100;
+}
+
+export function computePersonalizedTripCost(
+  days: DayRow[],
+  allStops: StopRow[],
+  prefs: TripOptionPrefs
+): {
+  rawTotal: number;
+  uniformTrack: "a" | "b" | "mixed" | "compare";
+  hasCustomDays: boolean;
+} {
+  let sum = 0;
+  const forkTracks = new Set<OptionFilter>();
+  let hasCustomDays = false;
+
+  for (const d of days) {
+    const dStops = allStops.filter((s) => s.dayId === d.id);
+    const hasFork = dayHasFork(dStops);
+    const eff = getEffectiveDayOption(d.id, prefs);
+    if (hasFork && prefs.dayOverrides[d.id] && prefs.dayOverrides[d.id] !== prefs.defaultOption) {
+      hasCustomDays = true;
+    }
+    if (hasFork) {
+      forkTracks.add(eff);
+    }
+    const costTrack: "a" | "b" = eff === "b" ? "b" : "a";
+    sum += computeDayOptionCost(dStops, costTrack);
+  }
+
+  let uniformTrack: "a" | "b" | "mixed" | "compare" = "compare";
+  if (forkTracks.size === 1) {
+    const [only] = Array.from(forkTracks);
+    uniformTrack = only;
+  } else if (forkTracks.size > 1) {
+    uniformTrack = "mixed";
+  }
+
+  return {
+    rawTotal: Math.round(sum * 100) / 100,
+    uniformTrack,
+    hasCustomDays,
+  };
 }
 
 export function groupDayIntoSegments(dayStops: StopRow[]): DaySegment[] {
