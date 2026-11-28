@@ -5,8 +5,10 @@ import { z } from "zod";
 import { db } from "@/db";
 import { groupSuggestions, suggestionVotes, trips } from "@/db/schema";
 import { hasTripAccess } from "@/lib/auth";
+import { haversineMeters } from "@/lib/geo";
 import { getInitials } from "@/lib/i18n";
 import { searchPhotonPlaces } from "@/lib/photon";
+import { scoreTextMatch } from "@/lib/search";
 
 const createSuggestionSchema = z.object({
   placeName: z.string().min(2).max(160),
@@ -61,6 +63,41 @@ export async function POST(
       lng = matches[0].lng;
       address = address || matches[0].address;
     }
+  }
+
+  // Guard against duplicate open suggestions (strong name match or same coordinates <= 120m)
+  const existingSuggestions = await db
+    .select()
+    .from(groupSuggestions)
+    .where(eq(groupSuggestions.tripId, trip.id));
+
+  const duplicate = existingSuggestions.find((sug) => {
+    if (sug.status === "archived") return false;
+    if (scoreTextMatch(data.placeName, sug.placeName, sug.address) >= 82) {
+      return true;
+    }
+    if (
+      lat !== null &&
+      lng !== null &&
+      sug.lat !== null &&
+      sug.lng !== null &&
+      haversineMeters(lat, lng, sug.lat, sug.lng) <= 120
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  if (duplicate) {
+    return NextResponse.json(
+      {
+        error: "Duplicate suggestion",
+        duplicateId: duplicate.id,
+        duplicatePlaceName: duplicate.placeName,
+        duplicateAuthorName: duplicate.authorName,
+      },
+      { status: 409 }
+    );
   }
 
   const id = `sug-${crypto.randomUUID().slice(0, 10)}`;

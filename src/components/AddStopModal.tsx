@@ -14,6 +14,12 @@ interface AddStopModalProps {
   itineraryOptions?: ItineraryOptionRow[];
   defaultDayId: string | null;
   editStop?: StopRow | null;
+  prefillPlace?: {
+    name: string;
+    address?: string;
+    lat?: number;
+    lng?: number;
+  } | null;
   locale: Locale;
   t: Dict;
   onClose: () => void;
@@ -28,16 +34,23 @@ export function AddStopModal({
   itineraryOptions = [],
   defaultDayId,
   editStop,
+  prefillPlace,
   locale,
   t,
   onClose,
   onSaved,
 }: AddStopModalProps) {
   const [mode, setMode] = useState<"single" | "batch">("single");
-  const [name, setName] = useState(editStop?.name ?? "");
-  const [address, setAddress] = useState(editStop?.address ?? "");
-  const [lat, setLat] = useState<number>(editStop?.lat ?? centerLat);
-  const [lng, setLng] = useState<number>(editStop?.lng ?? centerLng);
+  const [name, setName] = useState(editStop?.name ?? prefillPlace?.name ?? "");
+  const [address, setAddress] = useState(
+    editStop?.address ?? prefillPlace?.address ?? ""
+  );
+  const [lat, setLat] = useState<number>(
+    editStop?.lat ?? prefillPlace?.lat ?? centerLat
+  );
+  const [lng, setLng] = useState<number>(
+    editStop?.lng ?? prefillPlace?.lng ?? centerLng
+  );
   const [dayId, setDayId] = useState<string>(
     editStop ? editStop.dayId ?? "" : defaultDayId ?? ""
   );

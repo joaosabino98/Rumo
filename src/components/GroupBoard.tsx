@@ -1,17 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Archive, Check, MapPin, Plus, User } from "lucide-react";
-import type { DayRow, GroupSuggestionWithVotes } from "@/lib/types";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Archive,
+  ArrowRight,
+  Check,
+  MapPin,
+  Plus,
+  User,
+} from "lucide-react";
+import type {
+  DayRow,
+  GroupSuggestionWithVotes,
+  ItineraryOptionRow,
+  StopRow,
+} from "@/lib/types";
+import { getOptionMeta } from "@/lib/costs";
 import { getInitials, type Dict, type Locale } from "@/lib/i18n";
-import { getSuggestionMedia } from "@/lib/media";
+import { getSuggestionMedia, localizeVenueName } from "@/lib/media";
+import { findDuplicateMatches } from "@/lib/search";
+import type { PlacePrefill } from "./DiscoverAiPanel";
 
 interface GroupBoardProps {
   slug: string;
   centerLat: number;
   centerLng: number;
   days: DayRow[];
+  stops?: StopRow[];
+  itineraryOptions?: ItineraryOptionRow[];
   suggestions: GroupSuggestionWithVotes[];
+  prefillPlace?: PlacePrefill | null;
+  onClearPrefill?: () => void;
+  onJumpToStop?: (stop: StopRow) => void;
   isOrganizer: boolean;
   locale: Locale;
   t: Dict;
@@ -39,7 +59,12 @@ export function GroupBoard({
   centerLat,
   centerLng,
   days,
+  stops = [],
+  itineraryOptions = [],
   suggestions,
+  prefillPlace,
+  onClearPrefill,
+  onJumpToStop,
   isOrganizer,
   locale,
   t,
@@ -61,8 +86,46 @@ export function GroupBoard({
     { name: string; address: string; lat: number; lng: number }[]
   >([]);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [approveDayMap, setApproveDayMap] = useState<Record<string, string>>(
     {}
+  );
+
+  const optA = useMemo(
+    () => getOptionMeta(itineraryOptions, "a", locale),
+    [itineraryOptions, locale]
+  );
+  const optB = useMemo(
+    () => getOptionMeta(itineraryOptions, "b", locale),
+    [itineraryOptions, locale]
+  );
+
+  useEffect(() => {
+    if (!prefillPlace) return;
+    setPlaceName(prefillPlace.name);
+    setAddress(prefillPlace.address ?? "");
+    if (
+      typeof prefillPlace.lat === "number" &&
+      typeof prefillPlace.lng === "number"
+    ) {
+      setCoords({ lat: prefillPlace.lat, lng: prefillPlace.lng });
+    } else {
+      setCoords(null);
+    }
+    setSubmitError(null);
+    onClearPrefill?.();
+  }, [prefillPlace, onClearPrefill]);
+
+  const duplicateCheck = useMemo(
+    () =>
+      findDuplicateMatches({
+        placeName,
+        coords,
+        days,
+        stops,
+        suggestions,
+      }),
+    [placeName, coords, days, stops, suggestions]
   );
 
   useEffect(() => {
@@ -110,8 +173,9 @@ export function GroupBoard({
       setEditingName(true);
       return;
     }
-    if (!placeName.trim()) return;
+    if (!placeName.trim() || duplicateCheck.suggestionMatch) return;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const res = await fetch(`/api/trips/${slug}/suggestions`, {
         method: "POST",
@@ -133,6 +197,9 @@ export function GroupBoard({
         setCoords(null);
         setNote("");
         setSuggestedDayId("");
+        await onRefresh();
+      } else if (res.status === 409) {
+        setSubmitError(t.duplicateSuggestionError);
         await onRefresh();
       }
     } finally {
@@ -247,6 +314,7 @@ export function GroupBoard({
                 onChange={(e) => {
                   setPlaceName(e.target.value);
                   setCoords(null);
+                  setSubmitError(null);
                 }}
                 placeholder={t.placeNameLabel}
                 className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
@@ -280,6 +348,81 @@ export function GroupBoard({
               )}
             </div>
 
+            {duplicateCheck.suggestionMatch && (() => {
+              const dup = duplicateCheck.suggestionMatch.suggestion;
+              const alreadyVoted = dup.votes.some(
+                (v) => v.voterToken === voterToken
+              );
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5B8C0] bg-[#FDF4F5] px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[var(--accent-garnet)]">
+                      {dup.placeName}
+                    </p>
+                    <p className="text-[var(--ink-secondary)]">
+                      {t.duplicateSuggestionNotice} {dup.authorName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={alreadyVoted}
+                    onClick={() => handleVote(dup.id)}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                      alreadyVoted
+                        ? "bg-[var(--bg-stone)] text-[var(--ink-secondary)]"
+                        : "bg-[var(--accent-garnet)] text-white hover:bg-[#731424]"
+                    }`}
+                  >
+                    {alreadyVoted
+                      ? t.alreadyVotedExisting
+                      : t.voteExistingSuggestion}
+                  </button>
+                </div>
+              );
+            })()}
+
+            {!duplicateCheck.suggestionMatch && duplicateCheck.stopMatch && (() => {
+              const { stop, day } = duplicateCheck.stopMatch;
+              const optLabel =
+                stop.optionKey === "a"
+                  ? optA.label
+                  : stop.optionKey === "b"
+                  ? optB.label
+                  : null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#DFCFA8] bg-[#FAF6EA] px-3.5 py-2.5 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-[var(--ink-primary)]">
+                      {localizeVenueName(stop.name, locale)}
+                    </p>
+                    <p className="tabular-nums text-[var(--ink-secondary)]">
+                      {day
+                        ? `${t.alreadyInItineraryNotice} · ${t.day} ${day.dayIndex}${
+                            stop.plannedStart ? `, ${stop.plannedStart}` : ""
+                          }${optLabel ? ` · ${optLabel}` : ""}`
+                        : t.alreadyInOptionalNotice}
+                    </p>
+                  </div>
+                  {onJumpToStop && (
+                    <button
+                      type="button"
+                      onClick={() => onJumpToStop(stop)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+                    >
+                      {t.viewInItinerary}
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
+            {submitError && (
+              <p className="text-xs font-medium text-[var(--accent-garnet)]">
+                {submitError}
+              </p>
+            )}
+
             <textarea
               rows={2}
               value={note}
@@ -304,7 +447,11 @@ export function GroupBoard({
 
               <button
                 type="submit"
-                disabled={submitting || placeName.trim().length < 2}
+                disabled={
+                  submitting ||
+                  placeName.trim().length < 2 ||
+                  Boolean(duplicateCheck.suggestionMatch)
+                }
                 className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" />

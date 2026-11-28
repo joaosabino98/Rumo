@@ -1,18 +1,45 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowRight,
   Check,
   Compass,
+  GitFork,
   Lock,
   MapPin,
   Plus,
+  Search,
   Sparkles,
+  X,
 } from "lucide-react";
-import type { DayRow, StopRow } from "@/lib/types";
+import type {
+  DayRow,
+  GroupSuggestionWithVotes,
+  ItineraryOptionRow,
+  StayRow,
+  StopRow,
+} from "@/lib/types";
+import { getOptionMeta } from "@/lib/costs";
 import { formatDistance } from "@/lib/geo";
-import { pickLocale, type Dict, type Locale } from "@/lib/i18n";
-import { VIENNA_GALLERY, getStopEditorialMedia } from "@/lib/media";
+import { formatShortDate, pickLocale, type Dict, type Locale } from "@/lib/i18n";
+import {
+  VIENNA_GALLERY,
+  getStopEditorialMedia,
+  localizeVenueName,
+} from "@/lib/media";
+import {
+  findProximityMatches,
+  searchTripItinerary,
+  type TripSearchMatch,
+} from "@/lib/search";
+
+export interface PlacePrefill {
+  name: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+}
 
 interface DiscoverCandidate {
   name: string;
@@ -39,13 +66,21 @@ interface DiscoverCandidate {
 interface DiscoverAiPanelProps {
   slug: string;
   destinationName: string;
+  centerLat: number;
+  centerLng: number;
   days: DayRow[];
   stops?: StopRow[];
+  itineraryOptions?: ItineraryOptionRow[];
+  suggestions?: GroupSuggestionWithVotes[];
+  stays?: StayRow[];
   isOrganizer: boolean;
   locale: Locale;
   t: Dict;
   onUnlockClick: () => void;
   onRefresh: () => Promise<void>;
+  onJumpToStop?: (stop: StopRow) => void;
+  onOpenSuggestions?: (prefill?: PlacePrefill) => void;
+  onAddPlace?: (prefill?: PlacePrefill) => void;
 }
 
 const PT_CITY_LABELS: Record<string, string> = {
@@ -95,20 +130,160 @@ function formatDestinationCity(
 export function DiscoverAiPanel({
   slug,
   destinationName,
+  centerLat,
+  centerLng,
   days,
   stops = [],
+  itineraryOptions = [],
+  suggestions = [],
+  stays = [],
   isOrganizer,
   locale,
   t,
   onUnlockClick,
   onRefresh,
+  onJumpToStop,
+  onOpenSuggestions,
+  onAddPlace,
 }: DiscoverAiPanelProps) {
+  const [checkQuery, setCheckQuery] = useState("");
+  const [proximityMatches, setProximityMatches] = useState<TripSearchMatch[]>(
+    []
+  );
+  const [resolvedGeoPlace, setResolvedGeoPlace] =
+    useState<PlacePrefill | null>(null);
+  const [checkingGeo, setCheckingGeo] = useState(false);
+
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(false);
   const [planningFull, setPlanningFull] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<DiscoverCandidate[]>([]);
   const [addedNames, setAddedNames] = useState<Set<string>>(new Set());
+
+  const optA = useMemo(
+    () => getOptionMeta(itineraryOptions, "a", locale),
+    [itineraryOptions, locale]
+  );
+  const optB = useMemo(
+    () => getOptionMeta(itineraryOptions, "b", locale),
+    [itineraryOptions, locale]
+  );
+
+  const localMatches = useMemo(
+    () =>
+      searchTripItinerary(checkQuery, {
+        days,
+        stops,
+        suggestions,
+        stays,
+      }),
+    [checkQuery, days, stops, suggestions, stays]
+  );
+
+  useEffect(() => {
+    const q = checkQuery.trim();
+    const hasStrongLocal = localMatches.some((m) => m.score >= 72);
+    if (q.length < 3 || hasStrongLocal) {
+      setProximityMatches([]);
+      setResolvedGeoPlace(null);
+      setCheckingGeo(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingGeo(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/geocode?q=${encodeURIComponent(q)}&lat=${centerLat}&lng=${centerLng}`
+        );
+        if (cancelled) return;
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: {
+              name: string;
+              address: string;
+              lat: number;
+              lng: number;
+            }[];
+          };
+          const hits = data.results ?? [];
+          if (hits[0]) {
+            setResolvedGeoPlace({
+              name: hits[0].name || q,
+              address: hits[0].address,
+              lat: hits[0].lat,
+              lng: hits[0].lng,
+            });
+          } else {
+            setResolvedGeoPlace(null);
+          }
+
+          const found: TripSearchMatch[] = [];
+          const seenKeys = new Set<string>();
+          for (const hit of hits.slice(0, 3)) {
+            const near = findProximityMatches(
+              { lat: hit.lat, lng: hit.lng },
+              { days, stops, suggestions, stays },
+              160
+            );
+            for (const m of near) {
+              const key =
+                m.kind === "stop"
+                  ? `stop:${m.stop.id}`
+                  : m.kind === "suggestion"
+                  ? `sug:${m.suggestion.id}`
+                  : `stay:${m.stay.id}`;
+              if (!seenKeys.has(key)) {
+                seenKeys.add(key);
+                found.push(m);
+              }
+            }
+          }
+          setProximityMatches(found);
+        }
+      } catch {
+        if (!cancelled) {
+          setProximityMatches([]);
+          setResolvedGeoPlace(null);
+        }
+      } finally {
+        if (!cancelled) setCheckingGeo(false);
+      }
+    }, 380);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [checkQuery, localMatches, centerLat, centerLng, days, stops, suggestions, stays]);
+
+  const combinedMatches = useMemo(() => {
+    const merged: TripSearchMatch[] = [...localMatches];
+    const seen = new Set(
+      localMatches.map((m) =>
+        m.kind === "stop"
+          ? `stop:${m.stop.id}`
+          : m.kind === "suggestion"
+          ? `sug:${m.suggestion.id}`
+          : `stay:${m.stay.id}`
+      )
+    );
+    for (const pm of proximityMatches) {
+      const key =
+        pm.kind === "stop"
+          ? `stop:${pm.stop.id}`
+          : pm.kind === "suggestion"
+          ? `sug:${pm.suggestion.id}`
+          : `stay:${pm.stay.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(pm);
+      }
+    }
+    return merged.slice(0, 8);
+  }, [localMatches, proximityMatches]);
 
   const cityLabel = useMemo(
     () => formatDestinationCity(destinationName, locale),
@@ -261,10 +436,268 @@ export function DiscoverAiPanel({
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
-              ? "Cafés, museus ou paragens a dois passos do vosso percurso."
-              : "Cafés, museums, and quiet stops right along your route."}
+              ? "Confirma se um lugar já está no roteiro ou descobre paragens novas."
+              : "Check if a place is already in the itinerary or discover new stops."}
           </p>
         </div>
+      </section>
+
+      {/* Public In-Itinerary Search (available to all travelers, works offline) */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
+            {t.checkItineraryTitle}
+          </h3>
+          <span className="text-xs tabular-nums text-[var(--ink-muted)]">
+            {stops.length}{" "}
+            {locale === "pt-PT"
+              ? stops.length === 1
+                ? "local no roteiro"
+                : "locais no roteiro"
+              : stops.length === 1
+              ? "place in itinerary"
+              : "places in itinerary"}
+          </span>
+        </div>
+
+        <div className="relative mt-4">
+          <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
+          <input
+            type="text"
+            value={checkQuery}
+            onChange={(e) => setCheckQuery(e.target.value)}
+            placeholder={t.checkItineraryPlaceholder}
+            aria-label={t.checkItineraryTitle}
+            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-3 pl-11 pr-10 text-sm text-[var(--ink-primary)] outline-none transition-colors focus:border-[var(--ink-primary)] focus:bg-white"
+          />
+          {checkQuery && (
+            <button
+              type="button"
+              onClick={() => setCheckQuery("")}
+              aria-label={t.close}
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--ink-muted)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {checkQuery.trim().length >= 2 && (
+          <div className="mt-4">
+            {combinedMatches.length > 0 ? (
+              <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55">
+                {combinedMatches.map((match) => {
+                  if (match.kind === "stop") {
+                    const { stop, day, viaProximity } = match;
+                    const displayName = localizeVenueName(stop.name, locale);
+                    const dateMeta = day
+                      ? formatShortDate(day.date, locale)
+                      : null;
+                    const optionLabel =
+                      stop.optionKey === "a"
+                        ? optA.label
+                        : stop.optionKey === "b"
+                        ? optB.label
+                        : day
+                        ? t.wholeGroup
+                        : null;
+                    const optionAccent =
+                      stop.optionKey === "a"
+                        ? "#8E1B2E"
+                        : stop.optionKey === "b"
+                        ? "#156F52"
+                        : null;
+
+                    return (
+                      <button
+                        key={`stop-${stop.id}`}
+                        type="button"
+                        onClick={() => onJumpToStop?.(stop)}
+                        className="group flex w-full items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-white"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-semibold text-white"
+                              style={{
+                                backgroundColor:
+                                  day?.themeColorHex ?? "#6B7280",
+                              }}
+                            >
+                              {day
+                                ? `${t.day} ${day.dayIndex}${
+                                    dateMeta
+                                      ? ` · ${dateMeta.dayNum} ${dateMeta.month}`
+                                      : ""
+                                  }`
+                                : t.inOptionalBadge}
+                            </span>
+
+                            {day && stop.plannedStart && (
+                              <span className="font-semibold tabular-nums text-[var(--ink-primary)]">
+                                {stop.plannedStart}
+                                {stop.plannedEnd ? `–${stop.plannedEnd}` : ""}
+                              </span>
+                            )}
+
+                            {optionLabel && (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+                                  optionAccent
+                                    ? "text-white"
+                                    : "bg-[var(--bg-stone)] text-[var(--ink-secondary)]"
+                                }`}
+                                style={
+                                  optionAccent
+                                    ? { backgroundColor: optionAccent }
+                                    : undefined
+                                }
+                              >
+                                {optionAccent && (
+                                  <GitFork className="h-2.5 w-2.5" />
+                                )}
+                                {optionLabel}
+                              </span>
+                            )}
+
+                            {viaProximity && (
+                              <span className="rounded-full border border-[var(--border-hairline)] bg-white px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                                {t.samePlaceNote}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-1.5 font-display text-lg font-medium leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent-garnet)]">
+                            {displayName}
+                          </p>
+                          {stop.address && (
+                            <p className="mt-0.5 truncate text-xs text-[var(--ink-secondary)]">
+                              {stop.address}
+                            </p>
+                          )}
+                        </div>
+
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--accent-garnet)]">
+                          <span className="hidden sm:inline">
+                            {t.viewInItinerary}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  if (match.kind === "suggestion") {
+                    const { suggestion, viaProximity } = match;
+                    return (
+                      <button
+                        key={`sug-${suggestion.id}`}
+                        type="button"
+                        onClick={() => onOpenSuggestions?.()}
+                        className="group flex w-full items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-white"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded-full bg-[var(--accent-brass)]/18 px-2.5 py-0.5 font-semibold text-[#8A6118]">
+                              {t.inSuggestionsBadge}
+                            </span>
+                            <span className="text-[var(--ink-secondary)]">
+                              {suggestion.status === "approved"
+                                ? t.approvedBadge
+                                : t.openBadge}
+                            </span>
+                            {viaProximity && (
+                              <span className="rounded-full border border-[var(--border-hairline)] bg-white px-2 py-0.5 font-medium text-[var(--ink-secondary)]">
+                                {t.samePlaceNote}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 font-display text-lg font-medium leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent-garnet)]">
+                            {suggestion.placeName}
+                          </p>
+                          {suggestion.address && (
+                            <p className="mt-0.5 truncate text-xs text-[var(--ink-secondary)]">
+                              {suggestion.address}
+                            </p>
+                          )}
+                        </div>
+
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--ink-primary)]">
+                          <span className="hidden sm:inline">
+                            {t.viewInSuggestions}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                      </button>
+                    );
+                  }
+
+                  const { stay } = match;
+                  return (
+                    <div
+                      key={`stay-${stay.id}`}
+                      className="flex items-center justify-between gap-4 px-4 py-3.5"
+                    >
+                      <div className="min-w-0">
+                        <span className="rounded-full bg-[var(--bg-stone)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-primary)]">
+                          {t.inStayBadge}
+                        </span>
+                        <p className="mt-1.5 font-display text-lg font-medium text-[var(--ink-primary)]">
+                          {stay.name}
+                        </p>
+                        {stay.address && (
+                          <p className="mt-0.5 truncate text-xs text-[var(--ink-secondary)]">
+                            {stay.address}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : checkingGeo ? (
+              <p className="text-xs text-[var(--ink-secondary)]">
+                {t.checkingNearbyPlace}
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-4 py-3.5">
+                <p className="text-sm text-[var(--ink-secondary)]">
+                  {t.notInItinerary}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isOrganizer && onOpenSuggestions && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenSuggestions(
+                          resolvedGeoPlace ?? { name: checkQuery.trim() }
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t.suggestToGroupAction}
+                    </button>
+                  )}
+                  {isOrganizer && onAddPlace && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAddPlace(
+                          resolvedGeoPlace ?? { name: checkQuery.trim() }
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t.addToItineraryAction}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {!isOrganizer ? (

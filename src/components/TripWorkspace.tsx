@@ -78,7 +78,7 @@ import {
 import { TripMap } from "./TripMap";
 import { PassesDrawer } from "./PassesDrawer";
 import { GroupBoard } from "./GroupBoard";
-import { DiscoverAiPanel } from "./DiscoverAiPanel";
+import { DiscoverAiPanel, type PlacePrefill } from "./DiscoverAiPanel";
 import { PinModal } from "./PinModal";
 import { AddStopModal } from "./AddStopModal";
 import { TripOnboardingOverlay } from "./TripOnboardingOverlay";
@@ -164,6 +164,17 @@ export function TripWorkspace({
   const [showPinModal, setShowPinModal] = useState(false);
   const [showAddStop, setShowAddStop] = useState(false);
   const [editingStop, setEditingStop] = useState<StopRow | null>(null);
+  const [addStopPrefill, setAddStopPrefill] = useState<PlacePrefill | null>(
+    null
+  );
+  const [suggestionPrefill, setSuggestionPrefill] =
+    useState<PlacePrefill | null>(null);
+  const [highlightedStopId, setHighlightedStopId] = useState<string | null>(
+    null
+  );
+  const [pendingScrollStopId, setPendingScrollStopId] = useState<string | null>(
+    null
+  );
 
   const [editingOptions, setEditingOptions] = useState(false);
   const [optDraftA, setOptDraftA] = useState("");
@@ -315,6 +326,49 @@ export function TripWorkspace({
       dayOverrides: nextOverrides,
     });
   }
+
+  function handleJumpToStop(stop: StopRow) {
+    setActiveTab("itinerary");
+    if (stop.dayId) {
+      setSelectedDayId(stop.dayId);
+      if (stop.optionKey === "a" || stop.optionKey === "b") {
+        const effective = getEffectiveDayOption(stop.dayId, optionPrefs);
+        if (effective !== "compare" && effective !== stop.optionKey) {
+          setDayOverride(stop.dayId, "compare");
+        }
+      }
+    }
+    setSelectedStopId(stop.id);
+    setHighlightedStopId(stop.id);
+    setPendingScrollStopId(stop.id);
+  }
+
+  useEffect(() => {
+    if (!pendingScrollStopId || activeTab !== "itinerary") return;
+    const targetId = pendingScrollStopId;
+    const raf = window.requestAnimationFrame(() => {
+      const el = document.getElementById(`stop-${targetId}`);
+      if (el) {
+        const reduced = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+        el.scrollIntoView({
+          behavior: reduced ? "auto" : "smooth",
+          block: "center",
+        });
+      }
+      setPendingScrollStopId(null);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pendingScrollStopId, activeTab, selectedDayId, optionPrefs]);
+
+  useEffect(() => {
+    if (!highlightedStopId) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedStopId(null);
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [highlightedStopId]);
 
   function handleOnboardingComplete(name: string, chosenDefault: OptionFilter) {
     const cleaned = name.trim();
@@ -666,6 +720,7 @@ export function TripWorkspace({
       (stopWeather.tempMin <= 0 ||
         isWeatherSensitiveCode(stopWeather.weatherCode));
     const isSelected = selectedStopId === stop.id;
+    const isHighlighted = highlightedStopId === stop.id;
     const legMode = prevPoint
       ? preferredTravelMode(prevPoint.lat, prevPoint.lng, stop.lat, stop.lng)
       : "transit";
@@ -711,11 +766,14 @@ export function TripWorkspace({
       return (
         <article
           key={stop.id}
+          id={`stop-${stop.id}`}
           onMouseEnter={() => setHoveredStopId(stop.id)}
           onMouseLeave={() => setHoveredStopId(null)}
           onClick={() => setSelectedStopId(stop.id)}
-          className={`group cursor-pointer overflow-hidden rounded-3xl border bg-[var(--bg-surface)] transition-all ${singleTrackStripe} ${
-            isSelected
+          className={`group cursor-pointer overflow-hidden rounded-3xl border bg-[var(--bg-surface)] transition-all scroll-mt-28 ${singleTrackStripe} ${
+            isHighlighted
+              ? "border-[var(--accent-garnet)] ring-2 ring-[var(--accent-garnet)]/30 shadow-md"
+              : isSelected
               ? "border-[var(--ink-primary)] shadow-md"
               : "border-[var(--border-hairline)] hover:border-[#CFC7B8] hover:shadow-sm"
           }`}
@@ -915,13 +973,16 @@ export function TripWorkspace({
     return (
       <article
         key={stop.id}
+        id={`stop-${stop.id}`}
         onMouseEnter={() => setHoveredStopId(stop.id)}
         onMouseLeave={() => setHoveredStopId(null)}
         onClick={() => setSelectedStopId(stop.id)}
-        className={`relative cursor-pointer rounded-2xl border transition-all ${singleTrackStripe} ${
+        className={`relative cursor-pointer rounded-2xl border transition-all scroll-mt-28 ${singleTrackStripe} ${
           inForkColumn ? "p-4 sm:p-5" : "p-5 sm:p-6"
         } ${
-          isSelected
+          isHighlighted
+            ? "border-[var(--accent-garnet)] bg-[var(--bg-surface)] ring-2 ring-[var(--accent-garnet)]/30 shadow-sm"
+            : isSelected
             ? "border-[var(--ink-primary)] bg-[var(--bg-surface)] shadow-sm"
             : inForkColumn
             ? "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[#CFC7B8]"
@@ -2350,7 +2411,12 @@ export function TripWorkspace({
                         return (
                           <div
                             key={stop.id}
-                            className="flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
+                            id={`stop-${stop.id}`}
+                            className={`flex items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0 scroll-mt-28 transition-colors ${
+                              highlightedStopId === stop.id
+                                ? "-mx-3 rounded-xl bg-[#FDF4F5] px-3 ring-1 ring-[var(--accent-garnet)]/35"
+                                : ""
+                            }`}
                           >
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
@@ -2456,7 +2522,12 @@ export function TripWorkspace({
               centerLat={data.trip.centerLat}
               centerLng={data.trip.centerLng}
               days={data.days}
+              stops={data.stops}
+              itineraryOptions={itineraryOptions}
               suggestions={data.suggestions}
+              prefillPlace={suggestionPrefill}
+              onClearPrefill={() => setSuggestionPrefill(null)}
+              onJumpToStop={handleJumpToStop}
               isOrganizer={data.isOrganizer}
               locale={locale}
               t={t}
@@ -2480,13 +2551,28 @@ export function TripWorkspace({
             <DiscoverAiPanel
               slug={data.trip.slug}
               destinationName={data.trip.destinationName}
+              centerLat={data.trip.centerLat}
+              centerLng={data.trip.centerLng}
               days={data.days}
               stops={data.stops}
+              itineraryOptions={itineraryOptions}
+              suggestions={data.suggestions}
+              stays={data.stays}
               isOrganizer={data.isOrganizer}
               locale={locale}
               t={t}
               onUnlockClick={() => setShowPinModal(true)}
               onRefresh={refreshTrip}
+              onJumpToStop={handleJumpToStop}
+              onOpenSuggestions={(prefill) => {
+                if (prefill) setSuggestionPrefill(prefill);
+                setActiveTab("group");
+              }}
+              onAddPlace={(prefill) => {
+                setEditingStop(null);
+                setAddStopPrefill(prefill ?? null);
+                setShowAddStop(true);
+              }}
             />
           )}
         </main>
@@ -2629,11 +2715,13 @@ export function TripWorkspace({
               : selectedDayId
           }
           editStop={editingStop}
+          prefillPlace={addStopPrefill}
           locale={locale}
           t={t}
           onClose={() => {
             setShowAddStop(false);
             setEditingStop(null);
+            setAddStopPrefill(null);
           }}
           onSaved={refreshTrip}
         />
