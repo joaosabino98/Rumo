@@ -307,7 +307,7 @@ export function GroupBoard({
             {t.suggestPlace}
           </h3>
           <div className="mt-4 space-y-3">
-            <div className="relative">
+            <div>
               <input
                 type="text"
                 value={placeName}
@@ -319,33 +319,6 @@ export function GroupBoard({
                 placeholder={t.placeNameLabel}
                 className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
               />
-              {geoHits.length > 0 && (
-                <div className="absolute left-0 right-0 top-full z-20 mt-1 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white shadow-xl">
-                  {geoHits.map((h, idx) => (
-                    <button
-                      key={`${h.lat}-${h.lng}-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        setPlaceName(h.name);
-                        setAddress(h.address);
-                        setCoords({ lat: h.lat, lng: h.lng });
-                        setGeoHits([]);
-                      }}
-                      className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs hover:bg-[var(--bg-canvas)]"
-                    >
-                      <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
-                      <span>
-                        <strong className="block font-semibold text-[var(--ink-primary)]">
-                          {h.name}
-                        </strong>
-                        <span className="text-[11px] text-[var(--ink-secondary)]">
-                          {h.address}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             {duplicateCheck.suggestionMatch && (() => {
@@ -381,7 +354,7 @@ export function GroupBoard({
               );
             })()}
 
-            {!duplicateCheck.suggestionMatch && duplicateCheck.stopMatch && (() => {
+            {duplicateCheck.stopMatch && (() => {
               const { stop, day } = duplicateCheck.stopMatch;
               const optLabel =
                 stop.optionKey === "a"
@@ -416,6 +389,34 @@ export function GroupBoard({
                 </div>
               );
             })()}
+
+            {geoHits.length > 0 && (
+              <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-white shadow-xs">
+                {geoHits.map((h, idx) => (
+                  <button
+                    key={`${h.lat}-${h.lng}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setPlaceName(h.name);
+                      setAddress(h.address);
+                      setCoords({ lat: h.lat, lng: h.lng });
+                      setGeoHits([]);
+                    }}
+                    className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-xs hover:bg-[var(--bg-canvas)]"
+                  >
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-garnet)]" />
+                    <span className="min-w-0">
+                      <strong className="block truncate font-semibold text-[var(--ink-primary)]">
+                        {h.name}
+                      </strong>
+                      <span className="block truncate text-[11px] text-[var(--ink-secondary)]">
+                        {h.address}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {submitError && (
               <p className="text-xs font-medium text-[var(--accent-garnet)]">
