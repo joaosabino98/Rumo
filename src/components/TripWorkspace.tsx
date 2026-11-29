@@ -3098,6 +3098,19 @@ export function TripWorkspace({
                 setAddStopPrefill(prefill ?? null);
                 setShowAddStop(true);
               }}
+              onParallelAdded={({ newStopName, targetStopName, targetStopTime }) => {
+                setScheduleToast({
+                  title:
+                    locale === "pt-PT"
+                      ? "Adicionado em alternativa"
+                      : "Added as parallel option",
+                  summary:
+                    locale === "pt-PT"
+                      ? `${newStopName} em paralelo com ${targetStopName}${targetStopTime ? ` · ${targetStopTime}` : ""}.`
+                      : `${newStopName} in parallel with ${targetStopName}${targetStopTime ? ` · ${targetStopTime}` : ""}.`,
+                  changes: [],
+                });
+              }}
             />
           )}
         </main>
@@ -3108,10 +3121,23 @@ export function TripWorkspace({
         <button
           type="button"
           onClick={() => setMobileMapOpen(true)}
-          className="fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-[var(--bg-night)] px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:hidden"
+          aria-label={locale === "pt-PT" ? "Mapa da rota" : "Route map"}
+          className={`fixed right-4 z-30 inline-flex items-center justify-center rounded-full bg-[var(--bg-night)] text-xs font-semibold text-white shadow-lg transition-all duration-300 ease-out motion-reduce:transition-none lg:hidden ${
+            scheduleToast && !reoptimizing
+              ? "pointer-events-none bottom-20 scale-90 px-4 py-2.5 opacity-0"
+              : reoptimizing
+              ? "bottom-[8.25rem] h-11 w-11 px-0 py-0"
+              : "bottom-20 gap-2 px-4 py-2.5"
+          }`}
         >
-          <MapIcon className="h-4 w-4 text-[#E6C27A]" />
-          {locale === "pt-PT" ? "Mapa da rota" : "Route map"}
+          <MapIcon className="h-4 w-4 shrink-0 text-[#E6C27A]" />
+          <span
+            className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-out motion-reduce:transition-none ${
+              reoptimizing ? "max-w-0 opacity-0" : "max-w-[120px] opacity-100"
+            }`}
+          >
+            {locale === "pt-PT" ? "Mapa da rota" : "Route map"}
+          </span>
         </button>
       )}
 
