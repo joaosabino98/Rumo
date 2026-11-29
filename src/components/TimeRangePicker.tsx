@@ -69,7 +69,7 @@ export function formatDurationCompact(minutes: number): string {
   return `${h}h${String(m).padStart(2, "0")}`;
 }
 
-function TimeCapsule({
+export function TimeCapsule({
   label,
   value,
   onChange,

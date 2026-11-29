@@ -86,7 +86,7 @@ import { GroupBoard } from "./GroupBoard";
 import { DiscoverAiPanel, type PlacePrefill } from "./DiscoverAiPanel";
 import { PinModal } from "./PinModal";
 import { AddStopModal } from "./AddStopModal";
-import { TimeRangePicker } from "./TimeRangePicker";
+import { TimeCapsule, TimeRangePicker } from "./TimeRangePicker";
 import { TripOnboardingOverlay } from "./TripOnboardingOverlay";
 
 interface TripWorkspaceProps {
@@ -325,6 +325,9 @@ export function TripWorkspace({
   const [quickStart, setQuickStart] = useState("");
   const [quickEnd, setQuickEnd] = useState("");
   const [savingQuickTime, setSavingQuickTime] = useState(false);
+  const [extendingOptionMode, setExtendingOptionMode] = useState(false);
+  const [extendOptionKey, setExtendOptionKey] = useState<"a" | "b">("b");
+  const [extendUntil, setExtendUntil] = useState("");
 
   const [postponingStopId, setPostponingStopId] = useState<string | null>(null);
   const [movingStopDay, setMovingStopDay] = useState(false);
@@ -640,6 +643,7 @@ export function TripWorkspace({
   function openQuickTimeEditor(stop: StopRow) {
     if (!data.isOrganizer) return;
     setPostponingStopId(null);
+    setExtendingOptionMode(false);
     if (editingTimeStopId === stop.id) {
       setEditingTimeStopId(null);
       return;
@@ -647,6 +651,98 @@ export function TripWorkspace({
     setEditingTimeStopId(stop.id);
     setQuickStart(stop.plannedStart || "");
     setQuickEnd(stop.plannedEnd || "");
+    const baseEnd = stop.plannedEnd || addMinutesToTime(stop.plannedStart || "10:00", stop.durationMinutes || 60);
+    setExtendOptionKey("b");
+    setExtendUntil(baseEnd ? addMinutesToTime(baseEnd, 90) : "");
+  }
+
+  async function handleExtendStopForOption(stop: StopRow) {
+    if (!data.isOrganizer || !stop.dayId) return;
+    const baseStart = quickStart || stop.plannedStart;
+    const baseEnd = quickEnd || stop.plannedEnd;
+    if (!baseEnd || !extendUntil) return;
+    const extDuration = computeDurationMins(baseEnd, extendUntil, 90);
+    setSavingQuickTime(true);
+    try {
+      // Save any time edits made to the shared initial block first
+      if (
+        baseStart !== stop.plannedStart ||
+        baseEnd !== stop.plannedEnd
+      ) {
+        await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            plannedStart: baseStart,
+            plannedEnd: baseEnd,
+            durationMinutes: computeDurationMins(
+              baseStart,
+              baseEnd,
+              stop.durationMinutes || 60
+            ),
+            isLocked: true,
+          }),
+        });
+      }
+
+      const suffix = locale === "pt-PT" ? "(continuação)" : "(continued)";
+      const cleanBaseName = stop.name
+        .replace(/\s*\((continuação|continued)\)\s*$/i, "")
+        .trim();
+
+      const res = await fetch(`/api/trips/${data.trip.slug}/stops`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dayId: stop.dayId,
+          clusterId: stop.clusterId,
+          optionKey: extendOptionKey,
+          name: `${cleanBaseName} ${suffix}`,
+          category: stop.category,
+          address: stop.address,
+          lat: stop.lat,
+          lng: stop.lng,
+          plannedStart: baseEnd,
+          plannedEnd: extendUntil,
+          durationMinutes: extDuration,
+          isLocked: true,
+          isIndoor: stop.isIndoor,
+          bookingStatus: "free",
+          estimatedCostEur: 0,
+          priceInfoPt: "",
+          priceInfoEn: "",
+          openingHoursNotePt: stop.openingHoursNotePt,
+          openingHoursNoteEn: stop.openingHoursNoteEn,
+          notesPt:
+            locale === "pt-PT"
+              ? `Continuação em ${cleanBaseName} para quem fica mais tempo.`
+              : stop.notesPt,
+          notesEn:
+            locale === "en"
+              ? `Continuation at ${cleanBaseName} for those staying longer.`
+              : stop.notesEn,
+          externalUrl: stop.externalUrl,
+          source: "user",
+        }),
+      });
+
+      if (res.ok) {
+        const chosenOpt = extendOptionKey === "a" ? optA.label : optB.label;
+        setEditingTimeStopId(null);
+        setExtendingOptionMode(false);
+        await refreshTrip();
+        setScheduleToast({
+          title:
+            locale === "pt-PT"
+              ? "Continuação adicionada"
+              : "Continuation added",
+          summary: `${chosenOpt} · ${cleanBaseName} (${baseEnd}–${extendUntil})`,
+          changes: [],
+        });
+      }
+    } finally {
+      setSavingQuickTime(false);
+    }
   }
 
   function togglePostponePicker(stop: StopRow) {
@@ -1134,13 +1230,107 @@ export function TripWorkspace({
           </div>
           <button
             type="button"
-            onClick={() => setEditingTimeStopId(null)}
+            onClick={() => {
+              setEditingTimeStopId(null);
+              setExtendingOptionMode(false);
+            }}
             className="rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
             aria-label={t.cancel}
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {!stop.optionKey && stop.dayId && (
+          <div className="border-t border-[var(--border-hairline)]/80 pt-2.5">
+            {!extendingOptionMode ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const baseEnd =
+                    quickEnd ||
+                    stop.plannedEnd ||
+                    addMinutesToTime(
+                      quickStart || stop.plannedStart || "10:00",
+                      stop.durationMinutes || 60
+                    );
+                  if (baseEnd) {
+                    setExtendUntil(addMinutesToTime(baseEnd, 90));
+                  }
+                  setExtendingOptionMode(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
+              >
+                <GitFork className="h-3.5 w-3.5" />
+                {t.extendForOption}
+              </button>
+            ) : (
+              <div className="space-y-2.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                    <GitFork className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+                    {t.extendForOption}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExtendingOptionMode(false)}
+                    className="rounded-full p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)]"
+                    aria-label={t.cancel}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(["a", "b"] as const).map((key) => {
+                    const meta = key === "a" ? optA : optB;
+                    const active = extendOptionKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setExtendOptionKey(key)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          active
+                            ? key === "a"
+                              ? "bg-[#8E1B2E] text-white"
+                              : "bg-[#156F52] text-white"
+                            : "border border-[var(--border-hairline)] bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-end gap-2.5">
+                  <div className="w-32">
+                    <TimeCapsule
+                      label={t.extendUntilLabel}
+                      value={extendUntil}
+                      onChange={setExtendUntil}
+                      compact
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      savingQuickTime ||
+                      !(quickEnd || stop.plannedEnd) ||
+                      !extendUntil
+                    }
+                    onClick={() => handleExtendStopForOption(stop)}
+                    className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--ink-primary)] px-3.5 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t.createContinuation}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     ) : null;
 
