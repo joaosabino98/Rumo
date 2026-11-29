@@ -1,7 +1,16 @@
-const CACHE_NAME = "rumo-shell-v3";
+const CACHE_NAME = "rumo-shell-v6";
 const API_CACHE = "rumo-api-v3";
 
-const SHELL_URLS = ["/", "/t/viena-2026", "/manifest.json", "/icon.svg"];
+const SHELL_URLS = [
+  "/",
+  "/t/viena-2026",
+  "/manifest.json",
+  "/favicon.ico",
+  "/icon.svg",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

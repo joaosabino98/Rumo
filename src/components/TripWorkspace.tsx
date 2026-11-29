@@ -1,15 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { RumoLogo } from "./RumoLogo";
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarDays,
   Check,
   ChevronDown,
+  Clock,
   CloudOff,
   Compass,
   Copy,
+  CornerUpRight,
   ExternalLink,
   Footprints,
   GitFork,
@@ -33,6 +37,7 @@ import {
   Ticket,
   TrainFront,
   Users,
+  X,
 } from "lucide-react";
 import type { DayRow, FullTripPayload, StopRow } from "@/lib/types";
 import {
@@ -81,6 +86,7 @@ import { GroupBoard } from "./GroupBoard";
 import { DiscoverAiPanel, type PlacePrefill } from "./DiscoverAiPanel";
 import { PinModal } from "./PinModal";
 import { AddStopModal } from "./AddStopModal";
+import { TimeRangePicker } from "./TimeRangePicker";
 import { TripOnboardingOverlay } from "./TripOnboardingOverlay";
 
 interface TripWorkspaceProps {
@@ -96,6 +102,124 @@ function parseMinutes(hhmm: string): number | null {
   const [h, m] = hhmm.split(":").map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return null;
   return h * 60 + m;
+}
+
+function getNowInTimezone(timeZone?: string): {
+  dateIso: string;
+  minutes: number;
+} {
+  const now = new Date();
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timeZone || undefined,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value ?? "";
+    const year = get("year");
+    const month = get("month");
+    const day = get("day");
+    const rawHour = Number(get("hour"));
+    const hour = Number.isNaN(rawHour) ? now.getHours() : rawHour % 24;
+    const rawMinute = Number(get("minute"));
+    const minute = Number.isNaN(rawMinute) ? now.getMinutes() : rawMinute;
+    if (year && month && day) {
+      return {
+        dateIso: `${year}-${month}-${day}`,
+        minutes: hour * 60 + minute,
+      };
+    }
+  } catch {
+    // Fall back to browser local time if timezone identifier is invalid
+  }
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return {
+    dateIso: `${y}-${m}-${d}`,
+    minutes: now.getHours() * 60 + now.getMinutes(),
+  };
+}
+
+interface ScheduleDiffItem {
+  stopId: string;
+  name: string;
+  oldStart: string;
+  oldEnd: string;
+  newStart: string;
+  newEnd: string;
+  isLocked: boolean;
+}
+
+interface ScheduleToastData {
+  title: string;
+  summary?: string;
+  warning?: string;
+  changes: ScheduleDiffItem[];
+  isError?: boolean;
+}
+
+function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
+  const start = parseMinutes(hhmm);
+  if (start === null) return "";
+  const total = Math.min(23 * 60 + 55, Math.max(0, start + deltaMinutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function computeDurationMins(
+  start: string,
+  end: string,
+  fallback: number
+): number {
+  const s = parseMinutes(start);
+  const e = parseMinutes(end);
+  if (s === null || e === null || e <= s) return fallback;
+  return Math.min(480, Math.max(10, e - s));
+}
+
+function findCurrentOrNextStop(
+  dayStops: StopRow[],
+  nowMinutes: number
+): StopRow | null {
+  if (dayStops.length === 0) return null;
+  const ordered = [...dayStops].sort((a, b) => {
+    const aStart = parseMinutes(a.plannedStart);
+    const bStart = parseMinutes(b.plannedStart);
+    if (aStart !== null && bStart !== null && aStart !== bStart) {
+      return aStart - bStart;
+    }
+    return a.sortOrder - b.sortOrder;
+  });
+
+  // 1. Event currently in progress
+  for (const stop of ordered) {
+    const start = parseMinutes(stop.plannedStart);
+    if (start === null) continue;
+    const end =
+      parseMinutes(stop.plannedEnd) ??
+      start + Math.max(stop.durationMinutes || 60, 15);
+    if (nowMinutes >= start && nowMinutes < end) {
+      return stop;
+    }
+  }
+
+  // 2. Next upcoming event today
+  for (const stop of ordered) {
+    const start = parseMinutes(stop.plannedStart);
+    if (start !== null && start >= nowMinutes) {
+      return stop;
+    }
+  }
+
+  // 3. All events today have ended — focus the final stop of the day
+  return ordered[ordered.length - 1] ?? null;
 }
 
 function shortenStopTitle(raw: string): string {
@@ -175,6 +299,7 @@ export function TripWorkspace({
   const [pendingScrollStopId, setPendingScrollStopId] = useState<string | null>(
     null
   );
+  const didAutoFocusTodayRef = useRef(false);
 
   const [editingOptions, setEditingOptions] = useState(false);
   const [optDraftA, setOptDraftA] = useState("");
@@ -182,7 +307,27 @@ export function TripWorkspace({
   const [savingOptions, setSavingOptions] = useState(false);
 
   const [reoptimizing, setReoptimizing] = useState(false);
-  const [aiBannerMsg, setAiBannerMsg] = useState<string | null>(null);
+  const [scheduleToast, setScheduleToast] = useState<ScheduleToastData | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!scheduleToast || scheduleToast.warning || scheduleToast.isError) {
+      return;
+    }
+    const timer = setTimeout(() => setScheduleToast(null), 11000);
+    return () => clearTimeout(timer);
+  }, [scheduleToast]);
+
+  const [editingTimeStopId, setEditingTimeStopId] = useState<string | null>(
+    null
+  );
+  const [quickStart, setQuickStart] = useState("");
+  const [quickEnd, setQuickEnd] = useState("");
+  const [savingQuickTime, setSavingQuickTime] = useState(false);
+
+  const [postponingStopId, setPostponingStopId] = useState<string | null>(null);
+  const [movingStopDay, setMovingStopDay] = useState(false);
 
   const t = dictionary[locale];
   const stay = data.stays[0] ?? null;
@@ -270,6 +415,31 @@ export function TripWorkspace({
     }
     setOptionPrefs(nextPrefs);
 
+    if (
+      !didAutoFocusTodayRef.current &&
+      !initialDayParam &&
+      resolvedInitialTab === "itinerary"
+    ) {
+      didAutoFocusTodayRef.current = true;
+      const { dateIso, minutes } = getNowInTimezone(initialData.trip.timezone);
+      const todayDay = initialData.days.find((d) => d.date === dateIso);
+      if (todayDay) {
+        setSelectedDayId(todayDay.id);
+        const initialHasParallel = initialData.stops.some(
+          (s) => s.dayId !== null && (s.optionKey === "a" || s.optionKey === "b")
+        );
+        const todayStops = initialHasParallel
+          ? filterStopsForPrefs(initialData.stops, nextPrefs, todayDay.id)
+          : initialData.stops.filter((s) => s.dayId === todayDay.id);
+        const targetStop = findCurrentOrNextStop(todayStops, minutes);
+        if (targetStop) {
+          setSelectedStopId(targetStop.id);
+          setHighlightedStopId(targetStop.id);
+          setPendingScrollStopId(targetStop.id);
+        }
+      }
+    }
+
     const onboarded = window.localStorage.getItem(`rumo_onboarded_${slug}`);
     if (!onboarded || !savedName.trim()) {
       setOnboardingMode("full");
@@ -286,7 +456,7 @@ export function TripWorkspace({
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [initialData]);
+  }, [initialData, initialDayParam, resolvedInitialTab]);
 
   function persistPrefs(next: TripOptionPrefs) {
     setOptionPrefs(next);
@@ -467,6 +637,135 @@ export function TripWorkspace({
     await refreshTrip();
   }
 
+  function openQuickTimeEditor(stop: StopRow) {
+    if (!data.isOrganizer) return;
+    setPostponingStopId(null);
+    if (editingTimeStopId === stop.id) {
+      setEditingTimeStopId(null);
+      return;
+    }
+    setEditingTimeStopId(stop.id);
+    setQuickStart(stop.plannedStart || "");
+    setQuickEnd(stop.plannedEnd || "");
+  }
+
+  function togglePostponePicker(stop: StopRow) {
+    if (!data.isOrganizer) return;
+    setEditingTimeStopId(null);
+    setPostponingStopId((prev) => (prev === stop.id ? null : stop.id));
+  }
+
+  async function handlePostponeStop(stop: StopRow, targetDayId: string | null) {
+    if (!data.isOrganizer) return;
+    setMovingStopDay(true);
+    try {
+      const res = await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dayId: targetDayId,
+          plannedStart: "",
+          plannedEnd: "",
+          isLocked: false,
+        }),
+      });
+      if (res.ok) {
+        setPostponingStopId(null);
+        await refreshTrip();
+        if (targetDayId) {
+          const targetDay = data.days.find((d) => d.id === targetDayId);
+          if (navigator.onLine) {
+            void handleReoptimizeDay(targetDayId, stop.id);
+          } else if (targetDay) {
+            const td = formatShortDate(targetDay.date, locale);
+            setScheduleToast({
+              title: `${t.day} ${targetDay.dayIndex} · ${td.weekday} ${td.dayNum}`,
+              summary:
+                locale === "pt-PT"
+                  ? `${stop.name} passado para o Dia ${targetDay.dayIndex}.`
+                  : `${stop.name} moved to Day ${targetDay.dayIndex}.`,
+              changes: [],
+            });
+          }
+        } else {
+          setScheduleToast({
+            title: t.candidatePool,
+            summary:
+              locale === "pt-PT"
+                ? `${stop.name} guardado nos locais opcionais.`
+                : `${stop.name} saved to optional places.`,
+            changes: [],
+          });
+        }
+      }
+    } finally {
+      setMovingStopDay(false);
+    }
+  }
+
+  function handleQuickStartChange(stop: StopRow, nextStart: string) {
+    const currentDur = computeDurationMins(
+      quickStart,
+      quickEnd,
+      stop.durationMinutes || 60
+    );
+    setQuickStart(nextStart);
+    if (nextStart && nextStart.includes(":")) {
+      const shifted = addMinutesToTime(nextStart, currentDur);
+      if (shifted) setQuickEnd(shifted);
+    }
+  }
+
+  async function handleSaveQuickTime(stop: StopRow) {
+    if (!data.isOrganizer) return;
+    setSavingQuickTime(true);
+    const hasSpecificTime = Boolean(quickStart || quickEnd);
+    const nextDuration = computeDurationMins(
+      quickStart,
+      quickEnd,
+      stop.durationMinutes || 60
+    );
+    try {
+      const res = await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plannedStart: quickStart,
+          plannedEnd: quickEnd,
+          durationMinutes: nextDuration,
+          isLocked: hasSpecificTime,
+        }),
+      });
+      if (res.ok) {
+        setEditingTimeStopId(null);
+        await refreshTrip();
+        if (stop.dayId && navigator.onLine) {
+          void handleReoptimizeDay(stop.dayId, stop.id);
+        }
+      }
+    } finally {
+      setSavingQuickTime(false);
+    }
+  }
+
+  async function handleUnlockQuickTime(stop: StopRow) {
+    if (!data.isOrganizer) return;
+    setSavingQuickTime(true);
+    try {
+      const res = await fetch(`/api/trips/${data.trip.slug}/stops/${stop.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isLocked: false }),
+      });
+      if (res.ok) {
+        setEditingTimeStopId(null);
+        await refreshTrip();
+      }
+    } finally {
+      setSavingQuickTime(false);
+    }
+  }
+
   async function handleSaveOptionNames(e: React.FormEvent) {
     e.preventDefault();
     if (!optDraftA.trim() || !optDraftB.trim()) return;
@@ -511,31 +810,60 @@ export function TripWorkspace({
     }
   }
 
-  async function handleReoptimizeDay() {
-    if (selectedDayId === "all") return;
+  async function handleReoptimizeDay(
+    targetDayId?: string,
+    anchorStopId?: string
+  ) {
+    const dayToOptimize = targetDayId ?? selectedDayId;
+    if (!dayToOptimize || dayToOptimize === "all") return;
     setReoptimizing(true);
-    setAiBannerMsg(null);
+    setScheduleToast(null);
     try {
       const res = await fetch(
         `/api/trips/${data.trip.slug}/ai/reoptimize-day`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dayId: selectedDayId, locale }),
+          body: JSON.stringify({
+            dayId: dayToOptimize,
+            locale,
+            ...(anchorStopId ? { anchorStopId } : {}),
+          }),
         }
       );
       const json = await res.json();
       if (!res.ok) {
-        setAiBannerMsg(json.error || t.aiOfflineHint);
+        setScheduleToast({
+          title: locale === "pt-PT" ? "Ajuste indisponível" : "Adjustment unavailable",
+          summary: json.error || t.aiOfflineHint,
+          changes: [],
+          isError: true,
+        });
       } else {
-        setAiBannerMsg(
+        const rationale =
           pickLocale(locale, json.rationalePt, json.rationaleEn) ||
-            (locale === "pt-PT" ? "Horários ajustados." : "Schedule adjusted.")
-        );
+          (locale === "pt-PT" ? "Horários ajustados." : "Schedule adjusted.");
+        const conflicts: string[] =
+          locale === "pt-PT" ? json.conflictsPt ?? [] : json.conflictsEn ?? [];
+        const changes: ScheduleDiffItem[] = Array.isArray(json.changes)
+          ? json.changes
+          : [];
+        setScheduleToast({
+          title:
+            locale === "pt-PT" ? "Itinerário ajustado" : "Schedule updated",
+          summary: rationale,
+          warning: conflicts[0],
+          changes,
+        });
         await refreshTrip();
       }
     } catch {
-      setAiBannerMsg(t.aiOfflineHint);
+      setScheduleToast({
+        title: locale === "pt-PT" ? "Ajuste indisponível" : "Adjustment unavailable",
+        summary: t.aiOfflineHint,
+        changes: [],
+        isError: true,
+      });
     } finally {
       setReoptimizing(false);
     }
@@ -762,6 +1090,128 @@ export function TripWorkspace({
           : "border-l-4 border-l-[#156F52]"
         : "";
 
+    const isEditingTime = data.isOrganizer && editingTimeStopId === stop.id;
+    const quickTimeEditorBlock = isEditingTime ? (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mb-4 space-y-2.5"
+      >
+        <TimeRangePicker
+          start={quickStart}
+          end={quickEnd}
+          fallbackDuration={stop.durationMinutes || 60}
+          locale={locale}
+          compact
+          onStartChange={(nextStart) => handleQuickStartChange(stop, nextStart)}
+          onEndChange={(nextEnd) => setQuickEnd(nextEnd)}
+          onClear={() => {
+            setQuickStart("");
+            setQuickEnd("");
+          }}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={savingQuickTime}
+              onClick={() => handleSaveQuickTime(stop)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#E6C27A]" />
+              {t.saveAndRearrange}
+            </button>
+            {stop.isLocked && (
+              <button
+                type="button"
+                disabled={savingQuickTime}
+                onClick={() => handleUnlockQuickTime(stop)}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                <LockOpen className="h-3 w-3" />
+                {t.unlockTime}
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditingTimeStopId(null)}
+            className="rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
+            aria-label={t.cancel}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    ) : null;
+
+    const isPostponing = data.isOrganizer && postponingStopId === stop.id;
+    const stopDay = data.days.find((d) => d.id === stop.dayId) ?? null;
+    const todayIso = getNowInTimezone(data.trip.timezone).dateIso;
+    const futureDays = data.days.filter(
+      (d) =>
+        d.id !== stop.dayId &&
+        (stopDay ? d.date > stopDay.date : d.date >= todayIso)
+    );
+    const otherDays = data.days.filter(
+      (d) => d.id !== stop.dayId && !futureDays.some((fd) => fd.id === d.id)
+    );
+    const postponeTargets = [...futureDays, ...otherDays];
+
+    const postponeDayBlock = isPostponing ? (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mb-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+            <CornerUpRight className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+            {t.postponeTitle}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPostponingStopId(null)}
+            className="rounded-full p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
+            aria-label={t.cancel}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {postponeTargets.map((d) => {
+            const isFuture = futureDays.some((fd) => fd.id === d.id);
+            const dShort = formatShortDate(d.date, locale);
+            return (
+              <button
+                key={d.id}
+                type="button"
+                disabled={movingStopDay}
+                onClick={() => handlePostponeStop(stop, d.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                  isFuture
+                    ? "bg-[var(--ink-primary)] text-white hover:bg-[#243044]"
+                    : "border border-[var(--border-hairline)] bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: d.themeColorHex }}
+                />
+                {t.day} {d.dayIndex} · {dShort.weekday} {dShort.dayNum}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            disabled={movingStopDay}
+            onClick={() => handlePostponeStop(stop, null)}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+          >
+            {t.postponeToOptional}
+          </button>
+        </div>
+      </div>
+    ) : null;
+
     if (media) {
       return (
         <article
@@ -790,18 +1240,42 @@ export function TripWorkspace({
 
             {/* Top-left Station & Time Pill */}
             <div className="absolute left-3.5 top-3.5 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
-                <span
-                  className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-                  style={{ backgroundColor: lineColor }}
+              {data.isOrganizer ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openQuickTimeEditor(stop);
+                  }}
+                  title={t.editTime}
+                  className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md transition-colors hover:bg-[#101826]"
                 >
-                  {stationBadge}
-                </span>
-                <span>
-                  {stop.plannedStart || "--:--"}
-                  {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
-                </span>
-              </div>
+                  <span
+                    className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: lineColor }}
+                  >
+                    {stationBadge}
+                  </span>
+                  <span>
+                    {stop.plannedStart || "--:--"}
+                    {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                  </span>
+                  <Clock className="h-3 w-3 text-[#E6C27A]/90" />
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
+                  <span
+                    className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: lineColor }}
+                  >
+                    {stationBadge}
+                  </span>
+                  <span>
+                    {stop.plannedStart || "--:--"}
+                    {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                  </span>
+                </div>
+              )}
               {optionBadgeLabel && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs backdrop-blur-md"
@@ -826,6 +1300,21 @@ export function TripWorkspace({
               )}
               {data.isOrganizer && (
                 <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      togglePostponePicker(stop);
+                    }}
+                    className={`rounded-full p-2 backdrop-blur-md transition-colors ${
+                      isPostponing
+                        ? "bg-[#101826] text-[#E6C27A]"
+                        : "bg-white/90 text-[var(--ink-primary)] hover:bg-white"
+                    }`}
+                    title={t.postponeTitle}
+                  >
+                    <CornerUpRight className="h-3.5 w-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={(e) => {
@@ -870,6 +1359,8 @@ export function TripWorkspace({
 
           {/* Story & Wayfinding Details */}
           <div className={inForkColumn ? "p-4 sm:p-5" : "p-6 sm:p-7"}>
+            {quickTimeEditorBlock}
+            {postponeDayBlock}
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-secondary)]">
               <span className="rounded-full bg-[var(--bg-stone)] px-2.5 py-0.5 font-semibold tabular-nums text-[var(--ink-primary)]">
                 {stop.estimatedCostEur > 0
@@ -997,10 +1488,28 @@ export function TripWorkspace({
             >
               {stationBadge}
             </span>
-            <span className="font-semibold tabular-nums text-[var(--ink-primary)]">
-              {stop.plannedStart || "--:--"}
-              {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
-            </span>
+            {data.isOrganizer ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openQuickTimeEditor(stop);
+                }}
+                title={t.editTime}
+                className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 font-semibold tabular-nums text-[var(--ink-primary)] ring-1 ring-[var(--border-hairline)] transition-colors hover:bg-white hover:ring-[var(--ink-primary)]"
+              >
+                <span>
+                  {stop.plannedStart || "--:--"}
+                  {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                </span>
+                <Clock className="h-3 w-3 text-[var(--ink-muted)]" />
+              </button>
+            ) : (
+              <span className="font-semibold tabular-nums text-[var(--ink-primary)]">
+                {stop.plannedStart || "--:--"}
+                {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+              </span>
+            )}
             <span className="rounded-full bg-[var(--bg-stone)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--ink-primary)]">
               {stop.estimatedCostEur > 0
                 ? formatEur(stop.estimatedCostEur, locale)
@@ -1019,6 +1528,21 @@ export function TripWorkspace({
 
           {data.isOrganizer && (
             <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePostponePicker(stop);
+                }}
+                className={`rounded-full p-1.5 ${
+                  isPostponing
+                    ? "bg-[var(--ink-primary)] text-white"
+                    : "bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                }`}
+                title={t.postponeTitle}
+              >
+                <CornerUpRight className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={(e) => {
@@ -1053,6 +1577,13 @@ export function TripWorkspace({
             </div>
           )}
         </div>
+
+        {quickTimeEditorBlock && (
+          <div className="mt-3">{quickTimeEditorBlock}</div>
+        )}
+        {postponeDayBlock && (
+          <div className="mt-3">{postponeDayBlock}</div>
+        )}
 
         <h3
           className={`mt-2.5 font-display font-medium leading-snug text-[var(--ink-primary)] ${
@@ -1116,17 +1647,17 @@ export function TripWorkspace({
       {/* Top Editorial Masthead */}
       <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[#FAF8F5]/92 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex min-w-0 items-baseline gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
-              className="font-display text-xl font-medium tracking-tight text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
+              className="group inline-flex shrink-0 items-center transition-opacity hover:opacity-85"
             >
-              Rumo
+              <RumoLogo variant="light" size="sm" />
             </Link>
             <span aria-hidden="true" className="text-[var(--border-hairline)]">
               /
             </span>
-            <span className="truncate text-sm font-medium text-[var(--ink-secondary)]">
+            <span className="truncate text-sm font-medium leading-none text-[var(--ink-secondary)]">
               {pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
             </span>
           </div>
@@ -1433,7 +1964,7 @@ export function TripWorkspace({
                       {activeDay && (
                         <button
                           type="button"
-                          onClick={handleReoptimizeDay}
+                          onClick={() => handleReoptimizeDay()}
                           disabled={reoptimizing}
                           className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-medium text-white backdrop-blur-md hover:bg-white/20 disabled:opacity-50"
                         >
@@ -1556,12 +2087,6 @@ export function TripWorkspace({
 
           {/* Main Asymmetric Editorial + Atlas Layout */}
           <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-11">
-            {aiBannerMsg && (
-              <div className="mb-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-3.5 text-sm text-[var(--ink-primary)]">
-                {aiBannerMsg}
-              </div>
-            )}
-
             {/* High-Visibility Route Rhythm & Per-Day Mix-and-Match Switcher */}
             {hasParallelOptions && (
               <section
@@ -2702,6 +3227,93 @@ export function TripWorkspace({
         />
       )}
 
+      {reoptimizing && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#101826]/95 px-4 py-2.5 text-xs font-medium text-white shadow-xl backdrop-blur-md sm:bottom-6"
+        >
+          <Sparkles className="h-3.5 w-3.5 animate-pulse text-[#E6C27A]" />
+          <span className="whitespace-nowrap">{t.rearrangingDay}</span>
+        </div>
+      )}
+
+      {!reoptimizing && scheduleToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 z-40 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl border border-white/12 bg-[#101826]/95 p-4 text-white shadow-2xl backdrop-blur-md sm:bottom-6"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#E6C27A]" />
+              <span className="text-xs font-semibold tracking-tight">
+                {scheduleToast.title}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScheduleToast(null)}
+              className="rounded-full p-1 text-white/65 transition-colors hover:bg-white/10 hover:text-white"
+              aria-label={t.close}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {scheduleToast.changes.length > 0 && (
+            <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2.5">
+              {scheduleToast.changes.slice(0, 4).map((ch) => (
+                <div
+                  key={ch.stopId}
+                  className="flex items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 text-white/90">
+                    {ch.isLocked && (
+                      <Lock className="h-3 w-3 shrink-0 text-[#E6C27A]" />
+                    )}
+                    <span className="truncate font-medium">{ch.name}</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                    {ch.oldStart && ch.oldStart !== ch.newStart && (
+                      <>
+                        <span className="text-white/45 line-through">
+                          {ch.oldStart}
+                        </span>
+                        <ArrowRight className="h-3 w-3 text-white/40" />
+                      </>
+                    )}
+                    <span className="font-semibold text-[#E6C27A]">
+                      {ch.newStart || "--:--"}
+                    </span>
+                  </span>
+                </div>
+              ))}
+              {scheduleToast.changes.length > 4 && (
+                <p className="text-[10px] text-white/50">
+                  +{scheduleToast.changes.length - 4}{" "}
+                  {locale === "pt-PT" ? "paragens ajustadas" : "more stops updated"}
+                </p>
+              )}
+            </div>
+          )}
+
+          {scheduleToast.warning ? (
+            <p className="mt-2.5 flex items-start gap-1.5 rounded-xl bg-amber-400/12 px-2.5 py-1.5 text-[11px] leading-snug text-amber-200 line-clamp-2">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+              <span className="line-clamp-2">{scheduleToast.warning}</span>
+            </p>
+          ) : (
+            scheduleToast.changes.length === 0 &&
+            scheduleToast.summary && (
+              <p className="mt-2 text-xs leading-snug text-white/80 line-clamp-2">
+                {scheduleToast.summary}
+              </p>
+            )
+          )}
+        </div>
+      )}
+
       {showAddStop && (
         <AddStopModal
           slug={data.trip.slug}
@@ -2723,7 +3335,17 @@ export function TripWorkspace({
             setEditingStop(null);
             setAddStopPrefill(null);
           }}
-          onSaved={refreshTrip}
+          onSaved={async (result) => {
+            await refreshTrip();
+            if (result?.scheduleChanged && result.dayId) {
+              if (result.dayId !== selectedDayId) {
+                setSelectedDayId(result.dayId);
+              }
+              if (navigator.onLine) {
+                void handleReoptimizeDay(result.dayId, result.stopId);
+              }
+            }
+          }}
         />
       )}
     </div>

@@ -16,6 +16,7 @@ import {
 import type { TripRow } from "@/lib/types";
 import { dictionary, pickLocale, type Locale } from "@/lib/i18n";
 import { PinModal } from "./PinModal";
+import { RumoLogo } from "./RumoLogo";
 
 interface HomeExperienceProps {
   accessibleTrips: TripRow[];
@@ -215,9 +216,7 @@ export function HomeExperience({
 
       {/* Top Masthead */}
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 sm:px-10">
-        <span className="font-display text-2xl font-medium tracking-tight text-white">
-          Rumo
-        </span>
+        <RumoLogo variant="dark" size="md" />
 
         <div className="flex items-center gap-2.5">
           <button

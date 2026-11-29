@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
 import { dictionary, type Locale } from "@/lib/i18n";
+import { RumoLogo } from "./RumoLogo";
 
 export function TripInviteGate({ slug }: { slug: string }) {
   const router = useRouter();
@@ -58,9 +59,9 @@ export function TripInviteGate({ slug }: { slug: string }) {
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6 sm:px-10">
         <Link
           href="/"
-          className="font-display text-2xl font-medium tracking-tight text-white hover:text-[#E6C27A]"
+          className="inline-flex items-center transition-opacity hover:opacity-85"
         >
-          Rumo
+          <RumoLogo variant="dark" size="md" />
         </Link>
 
         <div className="inline-flex rounded-full border border-white/18 bg-white/8 p-0.5 text-xs font-medium backdrop-blur-md">

@@ -4,6 +4,10 @@ import { z } from "zod";
 import { db } from "@/db";
 import { stops, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
+import {
+  getPrimaryClusterForDay,
+  resequenceDayStops,
+} from "@/lib/resequence";
 
 const updateStopSchema = z.object({
   dayId: z.string().nullable().optional(),
@@ -54,10 +58,49 @@ export async function PATCH(
     );
   }
 
+  const [existing] = await db
+    .select()
+    .from(stops)
+    .where(and(eq(stops.id, stopId), eq(stops.tripId, trip.id)))
+    .limit(1);
+
+  if (!existing) {
+    return NextResponse.json({ error: "Stop not found" }, { status: 404 });
+  }
+
+  const updatePayload: Record<string, unknown> = { ...parsed.data };
+  const nextDayId =
+    parsed.data.dayId !== undefined ? parsed.data.dayId : existing.dayId;
+
+  // Keep clusterId aligned when moving a stop to a different day
+  if (
+    parsed.data.dayId !== undefined &&
+    parsed.data.dayId !== existing.dayId &&
+    parsed.data.clusterId === undefined
+  ) {
+    updatePayload.clusterId = await getPrimaryClusterForDay(trip.id, nextDayId);
+  }
+
   await db
     .update(stops)
-    .set(parsed.data)
+    .set(updatePayload)
     .where(and(eq(stops.id, stopId), eq(stops.tripId, trip.id)));
+
+  // Re-sequence affected day(s) chronologically when day, time, or track changed
+  const scheduleTouched =
+    parsed.data.dayId !== undefined ||
+    parsed.data.plannedStart !== undefined ||
+    parsed.data.plannedEnd !== undefined ||
+    parsed.data.optionKey !== undefined;
+
+  if (scheduleTouched) {
+    if (existing.dayId && existing.dayId !== nextDayId) {
+      await resequenceDayStops(trip.id, existing.dayId);
+    }
+    if (nextDayId) {
+      await resequenceDayStops(trip.id, nextDayId);
+    }
+  }
 
   const [updated] = await db
     .select()
@@ -82,9 +125,19 @@ export async function DELETE(
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
 
+  const [existing] = await db
+    .select({ dayId: stops.dayId })
+    .from(stops)
+    .where(and(eq(stops.id, stopId), eq(stops.tripId, trip.id)))
+    .limit(1);
+
   await db
     .delete(stops)
     .where(and(eq(stops.id, stopId), eq(stops.tripId, trip.id)));
+
+  if (existing?.dayId) {
+    await resequenceDayStops(trip.id, existing.dayId);
+  }
 
   return NextResponse.json({ deleted: true });
 }

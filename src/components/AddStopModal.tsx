@@ -5,6 +5,40 @@ import { MapPin, Plus, Trash2, X } from "lucide-react";
 import type { DayRow, ItineraryOptionRow, StopRow } from "@/lib/types";
 import { getOptionMeta } from "@/lib/costs";
 import type { Dict, Locale } from "@/lib/i18n";
+import { TimeRangePicker } from "./TimeRangePicker";
+
+function computeDurationFromTimes(
+  start: string,
+  end: string,
+  fallback: number
+): number {
+  if (!start || !end || !start.includes(":") || !end.includes(":")) {
+    return fallback;
+  }
+  const [sh, sm] = start.split(":").map(Number);
+  const [eh, em] = end.split(":").map(Number);
+  if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) return fallback;
+  const diff = eh * 60 + em - (sh * 60 + sm);
+  if (diff <= 0) return fallback;
+  return Math.min(480, Math.max(10, diff));
+}
+
+function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
+  if (!hhmm || !hhmm.includes(":")) return "";
+  const [h, m] = hhmm.split(":").map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return "";
+  const total = Math.min(23 * 60 + 55, Math.max(0, h * 60 + m + deltaMinutes));
+  const nh = Math.floor(total / 60);
+  const nm = total % 60;
+  return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
+}
+
+export interface StopSaveResult {
+  stopId?: string;
+  dayId: string | null;
+  previousDayId?: string | null;
+  scheduleChanged: boolean;
+}
 
 interface AddStopModalProps {
   slug: string;
@@ -29,7 +63,7 @@ interface AddStopModalProps {
   locale: Locale;
   t: Dict;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (result?: StopSaveResult) => Promise<void>;
 }
 
 export function AddStopModal({
@@ -73,10 +107,34 @@ export function AddStopModal({
   );
   const [plannedStart, setPlannedStart] = useState(editStop?.plannedStart ?? "");
   const [plannedEnd, setPlannedEnd] = useState(editStop?.plannedEnd ?? "");
-  const [durationMinutes, setDurationMinutes] = useState(
-    editStop?.durationMinutes ?? prefillPlace?.durationMinutes ?? 60
+  const fallbackDuration =
+    editStop?.durationMinutes ?? prefillPlace?.durationMinutes ?? 60;
+  const durationMinutes = computeDurationFromTimes(
+    plannedStart,
+    plannedEnd,
+    fallbackDuration
   );
   const [isLocked, setIsLocked] = useState(editStop?.isLocked ?? false);
+
+  function handleStartChange(nextStart: string) {
+    setPlannedStart(nextStart);
+    if (nextStart && nextStart.includes(":")) {
+      const shiftedEnd = addMinutesToTime(nextStart, durationMinutes);
+      if (shiftedEnd) setPlannedEnd(shiftedEnd);
+      setIsLocked(true);
+    } else if (!nextStart && !plannedEnd) {
+      setIsLocked(false);
+    }
+  }
+
+  function handleEndChange(nextEnd: string) {
+    setPlannedEnd(nextEnd);
+    if (nextEnd || plannedStart) {
+      setIsLocked(true);
+    } else {
+      setIsLocked(false);
+    }
+  }
   const [isIndoor, setIsIndoor] = useState(
     editStop?.isIndoor ?? prefillPlace?.isIndoor ?? true
   );
@@ -151,7 +209,12 @@ export function AddStopModal({
           }),
         });
         if (res.ok) {
-          await onSaved();
+          const nextDayId = dayId || null;
+          await onSaved({
+            dayId: nextDayId,
+            previousDayId: null,
+            scheduleChanged: Boolean(nextDayId),
+          });
           onClose();
         }
         return;
@@ -184,7 +247,18 @@ export function AddStopModal({
           }),
         });
         if (res.ok) {
-          await onSaved();
+          const nextDayId = dayId || null;
+          const scheduleChanged =
+            nextDayId !== editStop.dayId ||
+            plannedStart !== editStop.plannedStart ||
+            plannedEnd !== editStop.plannedEnd ||
+            (optionKey || null) !== (editStop.optionKey || null);
+          await onSaved({
+            stopId: editStop.id,
+            dayId: nextDayId,
+            previousDayId: editStop.dayId,
+            scheduleChanged,
+          });
           onClose();
         }
       } else {
@@ -215,7 +289,14 @@ export function AddStopModal({
           }),
         });
         if (res.ok) {
-          await onSaved();
+          const createdJson = await res.json().catch(() => null);
+          const nextDayId = dayId || null;
+          await onSaved({
+            stopId: createdJson?.stop?.id,
+            dayId: nextDayId,
+            previousDayId: null,
+            scheduleChanged: Boolean(nextDayId),
+          });
           onClose();
         }
       }
@@ -420,28 +501,19 @@ export function AddStopModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <input
-                  type="time"
-                  value={plannedStart}
-                  onChange={(e) => setPlannedStart(e.target.value)}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
-                />
-                <input
-                  type="time"
-                  value={plannedEnd}
-                  onChange={(e) => setPlannedEnd(e.target.value)}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
-                />
-                <input
-                  type="number"
-                  min={15}
-                  max={360}
-                  value={durationMinutes}
-                  onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs tabular-nums text-[var(--ink-primary)]"
-                />
-              </div>
+              <TimeRangePicker
+                start={plannedStart}
+                end={plannedEnd}
+                fallbackDuration={fallbackDuration}
+                locale={locale}
+                onStartChange={handleStartChange}
+                onEndChange={handleEndChange}
+                onClear={() => {
+                  setPlannedStart("");
+                  setPlannedEnd("");
+                  setIsLocked(false);
+                }}
+              />
 
               <div className="grid grid-cols-2 gap-2.5">
                 <select

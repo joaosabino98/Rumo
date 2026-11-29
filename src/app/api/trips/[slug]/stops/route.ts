@@ -6,6 +6,10 @@ import { db } from "@/db";
 import { stops, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
 import { searchPhotonPlaces } from "@/lib/photon";
+import {
+  getPrimaryClusterForDay,
+  resequenceDayStops,
+} from "@/lib/resequence";
 
 const singleStopSchema = z.object({
   dayId: z.string().nullable().optional(),
@@ -137,11 +141,16 @@ export async function POST(
   const nextOrder =
     existingOnDay.reduce((max, s) => Math.max(max, s.sortOrder), 0) + 1;
 
+  const resolvedClusterId =
+    data.clusterId !== undefined
+      ? data.clusterId
+      : await getPrimaryClusterForDay(trip.id, data.dayId ?? null);
+
   const newStop = {
     id: `stop-${crypto.randomUUID().slice(0, 10)}`,
     tripId: trip.id,
     dayId: data.dayId ?? null,
-    clusterId: data.clusterId ?? null,
+    clusterId: resolvedClusterId,
     sortOrder: nextOrder,
     name: data.name,
     category: data.category,
@@ -167,5 +176,8 @@ export async function POST(
   };
 
   await db.insert(stops).values(newStop);
+  if (newStop.dayId) {
+    await resequenceDayStops(trip.id, newStop.dayId);
+  }
   return NextResponse.json({ stop: newStop }, { status: 201 });
 }
