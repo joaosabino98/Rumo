@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
+  CalendarDays,
   Check,
   Compass,
   GitFork,
   Lock,
   MapPin,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   X,
@@ -39,6 +41,12 @@ export interface PlacePrefill {
   address?: string;
   lat?: number;
   lng?: number;
+  category?: string;
+  durationMinutes?: number;
+  isIndoor?: boolean;
+  priceInfo?: string;
+  notes?: string;
+  dayId?: string | null;
 }
 
 interface DiscoverCandidate {
@@ -61,6 +69,81 @@ interface DiscoverCandidate {
     distanceMeters: number | null;
     distanceFromStayMeters: number | null;
   };
+}
+
+interface GuideChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  places?: DiscoverCandidate[];
+  followUps?: string[];
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+function renderEditorialReply(content: string): ReactNode {
+  const blocks = content
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="space-y-3 text-sm leading-relaxed text-[var(--ink-secondary)]">
+      {blocks.map((block, blockIdx) => {
+        const lines = block
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const isBulletList =
+          lines.length > 0 && lines.every((l) => /^[-•*]\s+/.test(l));
+
+        if (isBulletList) {
+          return (
+            <ul key={blockIdx} className="space-y-1.5 pl-4">
+              {lines.map((line, lineIdx) => (
+                <li
+                  key={lineIdx}
+                  className="list-disc marker:text-[var(--accent-brass)]"
+                >
+                  {renderInlineMarkdown(line.replace(/^[-•*]\s+/, ""))}
+                </li>
+              ))}
+            </ul>
+          );
+        }
+
+        return (
+          <p key={blockIdx}>
+            {lines.map((line, lineIdx) => (
+              <span key={lineIdx}>
+                {lineIdx > 0 && <br />}
+                {renderInlineMarkdown(line)}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 interface DiscoverAiPanelProps {
@@ -155,11 +238,12 @@ export function DiscoverAiPanel({
   const [checkingGeo, setCheckingGeo] = useState(false);
 
   const [prompt, setPrompt] = useState("");
+  const [messages, setMessages] = useState<GuideChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [planningFull, setPlanningFull] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [candidates, setCandidates] = useState<DiscoverCandidate[]>([]);
   const [addedNames, setAddedNames] = useState<Set<string>>(new Set());
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const optA = useMemo(
     () => getOptionMeta(itineraryOptions, "a", locale),
@@ -294,63 +378,139 @@ export function DiscoverAiPanel({
     [destinationName]
   );
 
+  const sortedDays = useMemo(
+    () => [...days].sort((a, b) => a.dayIndex - b.dayIndex),
+    [days]
+  );
+
   const promptIdeas = useMemo(() => {
-    const anchorStop = stops.find(
-      (s) =>
-        s.dayId !== null &&
-        s.category !== "transit" &&
-        s.category !== "stay" &&
-        s.name.length <= 42
-    );
-    const shortAnchor = anchorStop
-      ? anchorStop.name.split(/[:(–—-]/)[0]?.trim()
+    const targetDay =
+      sortedDays.find((d) => stops.some((s) => s.dayId === d.id)) ?? null;
+
+    const targetDayStops = targetDay
+      ? stops
+          .filter(
+            (s) =>
+              s.dayId === targetDay.id &&
+              s.category !== "transit" &&
+              s.category !== "stay"
+          )
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+      : [];
+
+    const lastStop = targetDayStops[targetDayStops.length - 1] ?? null;
+    const shortLastStop = lastStop
+      ? lastStop.name.split(/[:(–—-]/)[0]?.trim()
       : null;
 
     if (locale === "pt-PT") {
       return [
-        shortAnchor
-          ? `Cafés acolhedores perto de ${shortAnchor}`
+        cityLabel
+          ? `Que comida é tradicional em ${cityLabel}?`
+          : "Que comida é tradicional neste destino?",
+        shortLastStop && targetDay
+          ? `Onde jantar perto de ${shortLastStop} no fim do Dia ${targetDay.dayIndex}?`
           : cityLabel
-          ? `Cafés históricos em ${cityLabel}`
-          : "Cafés históricos perto do percurso",
-        "Museus ou espaços interiores abrigados",
-        "Mercados locais ao fim da tarde",
+          ? `Restaurantes tradicionais autênticos em ${cityLabel}`
+          : "Restaurantes tradicionais perto do percurso",
+        "Cafés acolhedores perto do percurso",
+        "Dicas práticas de transportes e gorjetas",
       ];
     }
 
     return [
-      shortAnchor
-        ? `Warm cafés near ${shortAnchor}`
+      cityLabel
+        ? `What food is traditional in ${cityLabel}?`
+        : "What food is traditional here?",
+      shortLastStop && targetDay
+        ? `Where to have dinner near ${shortLastStop} at the end of Day ${targetDay.dayIndex}?`
         : cityLabel
-        ? `Historic cafés in ${cityLabel}`
-        : "Warm historic cafés along the route",
-      "Sheltered museums and galleries",
-      "Quiet evening markets after dusk",
+        ? `Authentic traditional restaurants in ${cityLabel}`
+        : "Traditional restaurants along the route",
+      "Warm cafés along the route",
+      "Practical tips on transit and tipping",
     ];
-  }, [stops, locale, cityLabel]);
+  }, [stops, sortedDays, locale, cityLabel]);
 
-  async function handleDiscover(e: React.FormEvent) {
-    e.preventDefault();
-    if (!prompt.trim()) return;
+  async function sendGuideMessage(rawText: string) {
+    const text = rawText.trim();
+    if (!text || loading) return;
+
+    const userMsg: GuideChatMessage = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content: text,
+    };
+
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    setPrompt("");
     setLoading(true);
     setError(null);
+
     try {
-      const res = await fetch(`/api/trips/${slug}/ai/discover`, {
+      const res = await fetch(`/api/trips/${slug}/ai/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.trim(), locale }),
+        body: JSON.stringify({
+          messages: nextHistory.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          locale,
+        }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as {
+        reply?: string;
+        places?: DiscoverCandidate[];
+        followUps?: string[];
+        error?: string;
+      };
+
       if (!res.ok) {
         setError(data.error || t.aiOfflineHint);
       } else {
-        setCandidates(data.candidates ?? []);
+        const assistantMsg: GuideChatMessage = {
+          id: `assistant-${Date.now()}`,
+          role: "assistant",
+          content: data.reply || "",
+          places: data.places ?? [],
+          followUps: data.followUps ?? [],
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
+        setTimeout(() => {
+          chatEndRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+          });
+        }, 60);
       }
     } catch {
       setError(t.aiOfflineHint);
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void sendGuideMessage(prompt);
+  }
+
+  function handleChooseAnotherDay(c: DiscoverCandidate) {
+    if (!onAddPlace) return;
+    onAddPlace({
+      name: c.name,
+      address: c.address,
+      lat: c.lat,
+      lng: c.lng,
+      category: c.category,
+      durationMinutes: c.estimatedDurationMinutes,
+      isIndoor: c.isIndoor,
+      priceInfo: pickLocale(locale, c.ticketTipPt, c.ticketTipEn),
+      notes: pickLocale(locale, c.whyItFitsPt, c.whyItFitsEn),
+      dayId: c.bestFit.dayId ?? null,
+    });
   }
 
   async function handleAddCandidate(
@@ -436,8 +596,8 @@ export function DiscoverAiPanel({
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-white/80">
             {locale === "pt-PT"
-              ? "Confirma se um lugar já está no roteiro ou descobre paragens novas."
-              : "Check if a place is already in the itinerary or discover new stops."}
+              ? "Confirma se um lugar já está no roteiro, faz perguntas sobre o destino ou descobre novas paragens."
+              : "Check if a place is already in the itinerary, ask about the destination, or discover new stops."}
           </p>
         </div>
       </section>
@@ -726,166 +886,279 @@ export function DiscoverAiPanel({
           </div>
         </div>
       ) : (
-        <>
+        <section className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          {/* Local Guide Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-6 py-5 sm:px-7">
+            <h3 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
+              {t.localGuideTitle}
+            </h3>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages([]);
+                  setError(null);
+                }}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t.newConversation}
+              </button>
+            )}
+          </div>
+
+          {/* Conversation Thread or Starter Chips */}
+          <div className="px-6 py-6 sm:px-7">
+            {messages.length === 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {promptIdeas.map((idea) => (
+                  <button
+                    key={idea}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void sendGuideMessage(idea)}
+                    className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2 text-left text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white hover:text-[var(--ink-primary)] disabled:opacity-50"
+                  >
+                    {idea}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {messages.map((msg, msgIdx) => {
+                  const isLastMessage = msgIdx === messages.length - 1;
+
+                  if (msg.role === "user") {
+                    return (
+                      <div key={msg.id} className="flex justify-end">
+                        <div className="max-w-[85%] rounded-2xl bg-[var(--bg-stone)] px-4 py-3 text-sm leading-relaxed text-[var(--ink-primary)] sm:max-w-[75%]">
+                          {msg.content}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const msgPlaces = msg.places ?? [];
+                  const msgFollowUps = isLastMessage ? msg.followUps ?? [] : [];
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className="space-y-5 border-b border-[var(--border-hairline)] pb-6 last:border-b-0 last:pb-0"
+                    >
+                      {msg.content && renderEditorialReply(msg.content)}
+
+                      {msgPlaces.length > 0 && (
+                        <div className="grid gap-5 md:grid-cols-2">
+                          {msgPlaces.map((c) => {
+                            const isAdded = addedNames.has(c.name);
+                            const bestDay = days.find(
+                              (d) => d.id === c.bestFit.dayId
+                            );
+                            const previewMedia = hasViennaEditorialMedia
+                              ? getStopEditorialMedia({
+                                  id: "candidate",
+                                  name: c.name,
+                                  category: c.category,
+                                  address: c.address,
+                                })
+                              : null;
+
+                            return (
+                              <article
+                                key={`${msg.id}-${c.name}-${c.lat}`}
+                                className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55"
+                              >
+                                {previewMedia && (
+                                  <div className="aspect-[16/9] overflow-hidden">
+                                    <img
+                                      src={previewMedia.src}
+                                      alt={c.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                )}
+                                <div className="p-5">
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                      <h4 className="font-display text-xl font-medium text-[var(--ink-primary)]">
+                                        {c.name}
+                                      </h4>
+                                      <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]">
+                                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                                        {c.address}
+                                      </p>
+                                    </div>
+                                    <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--ink-secondary)]">
+                                      {c.estimatedDurationMinutes} min ·{" "}
+                                      {c.isIndoor ? t.indoor : t.outdoor}
+                                    </span>
+                                  </div>
+
+                                  {c.bestFit.dayIndex && (
+                                    <p className="mt-3 text-xs font-semibold text-[var(--ink-primary)]">
+                                      <span
+                                        className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                                        style={{
+                                          backgroundColor:
+                                            bestDay?.themeColorHex || "#141B26",
+                                        }}
+                                      />
+                                      {t.bestFit}: {t.day} {c.bestFit.dayIndex}
+                                      {c.bestFit.distanceMeters !== null
+                                        ? ` (${formatDistance(c.bestFit.distanceMeters)} ${t.distanceAway})`
+                                        : ""}
+                                    </p>
+                                  )}
+
+                                  <p className="mt-2.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
+                                    {pickLocale(
+                                      locale,
+                                      c.whyItFitsPt,
+                                      c.whyItFitsEn
+                                    )}
+                                  </p>
+                                  {c.ticketTipPt && (
+                                    <p className="mt-2 text-xs font-medium text-[var(--ink-primary)]">
+                                      {pickLocale(
+                                        locale,
+                                        c.ticketTipPt,
+                                        c.ticketTipEn
+                                      )}
+                                    </p>
+                                  )}
+
+                                  <div className="mt-5 flex flex-wrap gap-2">
+                                    {isAdded ? (
+                                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#156F52]/12 px-4 py-2 text-xs font-semibold text-[#156F52]">
+                                        <Check className="h-3.5 w-3.5" />
+                                        {t.addedLabel}
+                                      </span>
+                                    ) : (
+                                      <>
+                                        {c.bestFit.dayId && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleAddCandidate(
+                                                c,
+                                                c.bestFit.dayId
+                                              )
+                                            }
+                                            className="rounded-full bg-[var(--ink-primary)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#243044]"
+                                          >
+                                            {t.addToDay} {c.bestFit.dayIndex}
+                                          </button>
+                                        )}
+                                        {onAddPlace && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleChooseAnotherDay(c)
+                                            }
+                                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+                                          >
+                                            <CalendarDays className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
+                                            {t.chooseAnotherDay}
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleAddCandidate(c, null)
+                                          }
+                                          className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)]"
+                                        >
+                                          {t.addToPool}
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {msgFollowUps.length > 0 && !loading && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {msgFollowUps.map((followUp) => (
+                            <button
+                              key={followUp}
+                              type="button"
+                              onClick={() => void sendGuideMessage(followUp)}
+                              className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-left text-xs font-medium text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white hover:text-[var(--ink-primary)]"
+                            >
+                              {followUp}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {loading && (
+                  <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-secondary)]">
+                    <Sparkles className="h-3.5 w-3.5 animate-pulse text-[var(--accent-brass)]" />
+                    <span>{t.guideThinking}</span>
+                  </div>
+                )}
+
+                <div ref={chatEndRef} />
+              </div>
+            )}
+
+            {error && (
+              <p className="mt-4 text-xs font-medium text-[#8E1B2E]">{error}</p>
+            )}
+          </div>
+
+          {/* Input Bar */}
           <form
-            onSubmit={handleDiscover}
-            className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6"
+            onSubmit={handleFormSubmit}
+            className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/45 px-6 py-4 sm:px-7"
           >
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                type="text"
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <textarea
+                rows={1}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder={t.discoverPlaceholder}
-                className="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)] focus:bg-white"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendGuideMessage(prompt);
+                  }
+                }}
+                placeholder={t.guidePlaceholder}
+                aria-label={t.localGuideTitle}
+                className="max-h-32 min-h-[46px] flex-1 resize-none rounded-xl border border-[var(--border-hairline)] bg-white px-4 py-3 text-sm text-[var(--ink-primary)] outline-none transition-colors focus:border-[var(--ink-primary)]"
               />
               <button
                 type="submit"
-                disabled={loading || prompt.trim().length < 3}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 py-3 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+                disabled={loading || prompt.trim().length < 2}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--ink-primary)] px-6 py-3 text-xs font-semibold text-white transition-colors hover:bg-[#243044] disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4 text-[#E6C27A]" />
-                {loading ? t.discovering : t.discoverButton}
+                {t.guideSend}
               </button>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              {promptIdeas.map((idea) => (
-                <button
-                  key={idea}
-                  type="button"
-                  onClick={() => setPrompt(idea)}
-                  className="rounded-full bg-[var(--bg-stone)]/80 px-3 py-1 text-xs text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
-                >
-                  {idea}
-                </button>
-              ))}
-            </div>
-
-            {error && (
-              <p className="mt-3 text-xs font-medium text-[#8E1B2E]">{error}</p>
-            )}
-
-            <div className="mt-5 flex justify-end border-t border-[var(--border-hairline)] pt-4">
+            <div className="mt-4 flex justify-end border-t border-[var(--border-hairline)] pt-3.5">
               <button
                 type="button"
                 onClick={handleFullPlan}
                 disabled={planningFull}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] disabled:opacity-50"
               >
                 <Compass className="h-3.5 w-3.5" />
                 {planningFull ? t.generatingPlan : t.generatePlan}
               </button>
             </div>
           </form>
-
-          {candidates.length > 0 && (
-            <div className="grid gap-6 md:grid-cols-2">
-              {candidates.map((c) => {
-                const isAdded = addedNames.has(c.name);
-                const bestDay = days.find((d) => d.id === c.bestFit.dayId);
-                const previewMedia = hasViennaEditorialMedia
-                  ? getStopEditorialMedia({
-                      id: "candidate",
-                      name: c.name,
-                      category: c.category,
-                      address: c.address,
-                    })
-                  : null;
-
-                return (
-                  <article
-                    key={`${c.name}-${c.lat}`}
-                    className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                  >
-                    {previewMedia && (
-                      <div className="aspect-[16/9] overflow-hidden">
-                        <img
-                          src={previewMedia.src}
-                          alt={c.name}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                    )}
-                    <div className="p-6">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h4 className="font-display text-2xl font-medium text-[var(--ink-primary)]">
-                            {c.name}
-                          </h4>
-                          <p className="mt-1 flex items-center gap-1 text-xs text-[var(--ink-secondary)]">
-                            <MapPin className="h-3.5 w-3.5 shrink-0" />
-                            {c.address}
-                          </p>
-                        </div>
-                        <span className="shrink-0 text-xs font-medium tabular-nums text-[var(--ink-secondary)]">
-                          {c.estimatedDurationMinutes} min ·{" "}
-                          {c.isIndoor ? t.indoor : t.outdoor}
-                        </span>
-                      </div>
-
-                      {c.bestFit.dayIndex && (
-                        <p className="mt-3 text-xs font-semibold text-[var(--ink-primary)]">
-                          <span
-                            className="mr-1.5 inline-block h-2 w-2 rounded-full"
-                            style={{
-                              backgroundColor:
-                                bestDay?.themeColorHex || "#141B26",
-                            }}
-                          />
-                          {t.bestFit}: {t.day} {c.bestFit.dayIndex}
-                          {c.bestFit.distanceMeters !== null
-                            ? ` (${formatDistance(c.bestFit.distanceMeters)} ${t.distanceAway})`
-                            : ""}
-                        </p>
-                      )}
-
-                      <p className="mt-2.5 text-sm leading-relaxed text-[var(--ink-secondary)]">
-                        {pickLocale(locale, c.whyItFitsPt, c.whyItFitsEn)}
-                      </p>
-                      {c.ticketTipPt && (
-                        <p className="mt-2 text-xs font-medium text-[var(--ink-primary)]">
-                          {pickLocale(locale, c.ticketTipPt, c.ticketTipEn)}
-                        </p>
-                      )}
-
-                      <div className="mt-5 flex flex-wrap gap-2">
-                        {isAdded ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#156F52]/12 px-4 py-2 text-xs font-semibold text-[#156F52]">
-                            <Check className="h-3.5 w-3.5" />
-                            {locale === "pt-PT" ? "Adicionado" : "Added"}
-                          </span>
-                        ) : (
-                          <>
-                            {c.bestFit.dayId && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleAddCandidate(c, c.bestFit.dayId)
-                                }
-                                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243044]"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                {t.addToDay} {c.bestFit.dayIndex}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleAddCandidate(c, null)}
-                              className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                            >
-                              {t.addToPool}
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </>
+        </section>
       )}
     </div>
   );

@@ -19,6 +19,12 @@ interface AddStopModalProps {
     address?: string;
     lat?: number;
     lng?: number;
+    category?: string;
+    durationMinutes?: number;
+    isIndoor?: boolean;
+    priceInfo?: string;
+    notes?: string;
+    dayId?: string | null;
   } | null;
   locale: Locale;
   t: Dict;
@@ -52,9 +58,15 @@ export function AddStopModal({
     editStop?.lng ?? prefillPlace?.lng ?? centerLng
   );
   const [dayId, setDayId] = useState<string>(
-    editStop ? editStop.dayId ?? "" : defaultDayId ?? ""
+    editStop
+      ? editStop.dayId ?? ""
+      : prefillPlace?.dayId !== undefined
+      ? prefillPlace.dayId ?? ""
+      : defaultDayId ?? ""
   );
-  const [category, setCategory] = useState(editStop?.category ?? "palace");
+  const [category, setCategory] = useState(
+    editStop?.category ?? prefillPlace?.category ?? "palace"
+  );
   const [optionKey, setOptionKey] = useState<string>(editStop?.optionKey ?? "");
   const [estimatedCostEur, setEstimatedCostEur] = useState<string>(
     editStop ? String(editStop.estimatedCostEur ?? 0) : "0"
@@ -62,10 +74,12 @@ export function AddStopModal({
   const [plannedStart, setPlannedStart] = useState(editStop?.plannedStart ?? "");
   const [plannedEnd, setPlannedEnd] = useState(editStop?.plannedEnd ?? "");
   const [durationMinutes, setDurationMinutes] = useState(
-    editStop?.durationMinutes ?? 60
+    editStop?.durationMinutes ?? prefillPlace?.durationMinutes ?? 60
   );
   const [isLocked, setIsLocked] = useState(editStop?.isLocked ?? false);
-  const [isIndoor, setIsIndoor] = useState(editStop?.isIndoor ?? true);
+  const [isIndoor, setIsIndoor] = useState(
+    editStop?.isIndoor ?? prefillPlace?.isIndoor ?? true
+  );
   const [bookingStatus, setBookingStatus] = useState(
     editStop?.bookingStatus ?? "free"
   );
@@ -74,14 +88,14 @@ export function AddStopModal({
       ? locale === "pt-PT"
         ? editStop.priceInfoPt
         : editStop.priceInfoEn
-      : ""
+      : prefillPlace?.priceInfo ?? ""
   );
   const [notes, setNotes] = useState(
     editStop
       ? locale === "pt-PT"
         ? editStop.notesPt
         : editStop.notesEn
-      : ""
+      : prefillPlace?.notes ?? ""
   );
   const [externalUrl, setExternalUrl] = useState(editStop?.externalUrl ?? "");
   const [batchText, setBatchText] = useState("");

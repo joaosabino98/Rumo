@@ -8,7 +8,13 @@ export type AiJobType =
   | "full_plan"
   | "reoptimize_day"
   | "discover_places"
-  | "parse_flight";
+  | "parse_flight"
+  | "trip_chat";
+
+export interface AiChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
 
 export type AiProviderKind = "gemini" | "openai-compatible";
 
@@ -27,6 +33,7 @@ export interface AiJsonCallOptions {
   jobType: AiJobType;
   systemPrompt: string;
   userPrompt: string;
+  messages?: AiChatMessage[];
   schemaName: string;
   jsonSchema: Record<string, unknown>;
   maxTokens?: number;
@@ -36,6 +43,7 @@ export interface AiJsonCallOptions {
 // Interactions API is GA on v1 (and v1beta with Api-Revision: 2026-05-20)
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1";
 const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
+const DEFAULT_GEMINI_CHAT_MODEL = "gemini-4-hydrogen";
 const DEFAULT_LOCAL_BASE_URL = "http://127.0.0.1:8080/v1";
 const DEFAULT_LOCAL_MODEL = "Ternary-Bonsai-2.5-27B";
 
@@ -79,6 +87,22 @@ export function normalizeModelId(
     return "gemini-4-neon";
   }
 
+  const isHydrogenAlias =
+    normalizedAlias === "hydrogen" ||
+    normalizedAlias === "gemini-hydrogen" ||
+    normalizedAlias === "gemini-4-hydrogen" ||
+    normalizedAlias === "google/gemini-4-hydrogen";
+
+  if (isHydrogenAlias) {
+    if (
+      provider === "openai-compatible" &&
+      baseUrl.toLowerCase().includes("openrouter.ai")
+    ) {
+      return "google/gemini-4-hydrogen";
+    }
+    return "gemini-4-hydrogen";
+  }
+
   // Upgrade deprecated legacy Gemini 1.5 / 2.0 / 2.5 model IDs to gemini-4-hydrogen
   if (
     provider === "gemini" &&
@@ -115,13 +139,16 @@ function normalizeProvider(raw: string | undefined): AiProviderKind | null {
 
 export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
   const isDiscover = jobType === "discover_places";
+  const isChat = jobType === "trip_chat";
 
   const rawProvider =
+    (isChat ? process.env.CHAT_AI_PROVIDER : undefined) ||
     (isDiscover ? process.env.DISCOVER_AI_PROVIDER : undefined) ||
     process.env.AI_PROVIDER;
   const explicitProvider = normalizeProvider(rawProvider);
 
   const geminiKey = (
+    (isChat ? process.env.CHAT_AI_API_KEY : undefined) ||
     (isDiscover ? process.env.DISCOVER_AI_API_KEY : undefined) ||
     process.env.GEMINI_API_KEY ||
     process.env.GOOGLE_API_KEY ||
@@ -133,6 +160,7 @@ export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
 
   if (provider === "gemini") {
     const baseUrl = (
+      (isChat ? process.env.CHAT_AI_BASE_URL : undefined) ||
       (isDiscover ? process.env.DISCOVER_AI_BASE_URL : undefined) ||
       process.env.GEMINI_BASE_URL ||
       (explicitProvider === "gemini" ? process.env.AI_BASE_URL : undefined) ||
@@ -143,11 +171,12 @@ export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
 
     const apiKey = (geminiKey || process.env.AI_API_KEY || "").trim();
 
-    const rawModel =
-      (isDiscover ? process.env.DISCOVER_AI_MODEL : undefined) ||
-      process.env.GEMINI_MODEL ||
-      process.env.AI_MODEL ||
-      DEFAULT_GEMINI_MODEL;
+    const rawModel = isChat
+      ? process.env.CHAT_AI_MODEL || DEFAULT_GEMINI_CHAT_MODEL
+      : (isDiscover ? process.env.DISCOVER_AI_MODEL : undefined) ||
+        process.env.GEMINI_MODEL ||
+        process.env.AI_MODEL ||
+        DEFAULT_GEMINI_MODEL;
 
     const model = normalizeModelId(rawModel, "gemini", baseUrl);
 
@@ -161,6 +190,7 @@ export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
   }
 
   const baseUrl = (
+    (isChat ? process.env.CHAT_AI_BASE_URL : undefined) ||
     (isDiscover ? process.env.DISCOVER_AI_BASE_URL : undefined) ||
     process.env.AI_BASE_URL ||
     process.env.OPENAI_BASE_URL ||
@@ -171,6 +201,7 @@ export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
     .replace(/\/$/, "");
 
   const apiKey = (
+    (isChat ? process.env.CHAT_AI_API_KEY : undefined) ||
     (isDiscover ? process.env.DISCOVER_AI_API_KEY : undefined) ||
     process.env.AI_API_KEY ||
     process.env.OPENAI_API_KEY ||
@@ -179,12 +210,15 @@ export function resolveAiConfig(jobType?: AiJobType): ResolvedAiConfig {
   ).trim();
 
   const rawModel =
+    (isChat ? process.env.CHAT_AI_MODEL : undefined) ||
     (isDiscover ? process.env.DISCOVER_AI_MODEL : undefined) ||
     process.env.AI_MODEL ||
     process.env.OPENAI_MODEL ||
     process.env.BONSAI_MODEL ||
     (baseUrl.includes("generativelanguage.googleapis.com")
-      ? DEFAULT_GEMINI_MODEL
+      ? isChat
+        ? DEFAULT_GEMINI_CHAT_MODEL
+        : DEFAULT_GEMINI_MODEL
       : DEFAULT_LOCAL_MODEL);
 
   const model = normalizeModelId(rawModel, "openai-compatible", baseUrl);
@@ -357,10 +391,30 @@ function resolveGeminiThinkingLevel(jobType: AiJobType): GeminiThinkingLevel {
     return raw;
   }
 
-  if (jobType === "discover_places" || jobType === "parse_flight") {
+  if (
+    jobType === "discover_places" ||
+    jobType === "parse_flight" ||
+    jobType === "trip_chat"
+  ) {
     return "low";
   }
   return "medium";
+}
+
+function buildGeminiInput(options: AiJsonCallOptions): string {
+  if (!options.messages || options.messages.length === 0) {
+    return options.userPrompt;
+  }
+
+  const transcript = options.messages
+    .map((m) => `${m.role === "user" ? "Traveler" : "Guide"}: ${m.content}`)
+    .join("\n\n");
+
+  if (!options.userPrompt.trim()) {
+    return transcript;
+  }
+
+  return `${options.userPrompt}\n\nConversation:\n${transcript}`;
 }
 
 function supportsThinkingLevels(model: string): boolean {
@@ -405,7 +459,7 @@ async function callGeminiInteractionsJson<T>(
     body: JSON.stringify({
       model: config.model,
       system_instruction: options.systemPrompt,
-      input: options.userPrompt,
+      input: buildGeminiInput(options),
       store: false,
       generation_config: generationConfig,
       response_format: {
@@ -446,22 +500,37 @@ async function callOpenAiCompatibleJson<T>(
   }
 
   const endpoint = `${config.baseUrl}/chat/completions`;
-  const buildBody = (useJsonObjectFallback: boolean) =>
-    JSON.stringify({
+  const buildBody = (useJsonObjectFallback: boolean) => {
+    const baseSystem = useJsonObjectFallback
+      ? `${options.systemPrompt}\n\nRespond ONLY with valid JSON conforming to this schema:\n${JSON.stringify(
+          options.jsonSchema
+        )}`
+      : options.systemPrompt;
+
+    const chatMessages =
+      options.messages && options.messages.length > 0
+        ? [
+            {
+              role: "system" as const,
+              content: options.userPrompt.trim()
+                ? `${baseSystem}\n\n${options.userPrompt}`
+                : baseSystem,
+            },
+            ...options.messages.map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+          ]
+        : [
+            { role: "system" as const, content: baseSystem },
+            { role: "user" as const, content: options.userPrompt },
+          ];
+
+    return JSON.stringify({
       model: config.model,
       temperature: options.temperature ?? 0.35,
       max_tokens: options.maxTokens ?? 1800,
-      messages: [
-        {
-          role: "system",
-          content: useJsonObjectFallback
-            ? `${options.systemPrompt}\n\nRespond ONLY with valid JSON conforming to this schema:\n${JSON.stringify(
-                options.jsonSchema
-              )}`
-            : options.systemPrompt,
-        },
-        { role: "user", content: options.userPrompt },
-      ],
+      messages: chatMessages,
       response_format: useJsonObjectFallback
         ? { type: "json_object" }
         : {
@@ -473,6 +542,7 @@ async function callOpenAiCompatibleJson<T>(
             },
           },
     });
+  };
 
   let response = await fetch(endpoint, {
     method: "POST",
