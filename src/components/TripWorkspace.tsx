@@ -3122,12 +3122,12 @@ export function TripWorkspace({
           type="button"
           onClick={() => setMobileMapOpen(true)}
           aria-label={locale === "pt-PT" ? "Mapa da rota" : "Route map"}
-          className={`fixed right-4 z-30 inline-flex items-center justify-center rounded-full bg-[var(--bg-night)] text-xs font-semibold text-white shadow-lg transition-all duration-300 ease-out motion-reduce:transition-none lg:hidden ${
+          className={`fixed bottom-20 right-4 z-30 inline-flex items-center justify-center rounded-full bg-[var(--bg-night)] text-xs font-semibold text-white shadow-lg transition-all duration-300 ease-out motion-reduce:transition-none lg:hidden ${
             scheduleToast && !reoptimizing
-              ? "pointer-events-none bottom-20 scale-90 px-4 py-2.5 opacity-0"
+              ? "pointer-events-none scale-90 px-4 py-2.5 opacity-0"
               : reoptimizing
-              ? "bottom-[8.25rem] h-11 w-11 px-0 py-0"
-              : "bottom-20 gap-2 px-4 py-2.5"
+              ? "h-10 w-10 px-0 py-0"
+              : "h-10 gap-2 px-4"
           }`}
         >
           <MapIcon className="h-4 w-4 shrink-0 text-[#E6C27A]" />
@@ -3257,10 +3257,10 @@ export function TripWorkspace({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#101826]/95 px-4 py-2.5 text-xs font-medium text-white shadow-xl backdrop-blur-md sm:bottom-6"
+          className="fixed bottom-20 left-4 right-16 z-40 flex h-10 items-center justify-center gap-2 rounded-full bg-[#101826]/95 px-4 text-xs font-medium text-white shadow-xl backdrop-blur-md sm:left-1/2 sm:right-auto sm:bottom-6 sm:-translate-x-1/2"
         >
-          <Sparkles className="h-3.5 w-3.5 animate-pulse text-[#E6C27A]" />
-          <span className="whitespace-nowrap">{t.rearrangingDay}</span>
+          <Sparkles className="h-3.5 w-3.5 shrink-0 animate-pulse text-[#E6C27A]" />
+          <span className="truncate">{t.rearrangingDay}</span>
         </div>
       )}
 
@@ -3318,7 +3318,13 @@ export function TripWorkspace({
               {scheduleToast.changes.length > 4 && (
                 <p className="text-[10px] text-white/50">
                   +{scheduleToast.changes.length - 4}{" "}
-                  {locale === "pt-PT" ? "paragens ajustadas" : "more stops updated"}
+                  {scheduleToast.changes.length - 4 === 1
+                    ? locale === "pt-PT"
+                      ? "paragem ajustada"
+                      : "more stop updated"
+                    : locale === "pt-PT"
+                    ? "paragens ajustadas"
+                    : "more stops updated"}
                 </p>
               )}
             </div>
