@@ -1123,7 +1123,7 @@ export function DiscoverAiPanel({
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <textarea
-                rows={1}
+                rows={2}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
@@ -1134,7 +1134,7 @@ export function DiscoverAiPanel({
                 }}
                 placeholder={t.guidePlaceholder}
                 aria-label={t.localGuideTitle}
-                className="max-h-32 min-h-[46px] flex-1 resize-none rounded-xl border border-[var(--border-hairline)] bg-white px-4 py-3 text-sm text-[var(--ink-primary)] outline-none transition-colors focus:border-[var(--ink-primary)]"
+                className="max-h-36 min-h-[72px] flex-1 resize-none rounded-xl border border-[var(--border-hairline)] bg-white px-4 py-3 text-sm leading-relaxed text-[var(--ink-primary)] outline-none transition-colors focus:border-[var(--ink-primary)]"
               />
               <button
                 type="submit"
