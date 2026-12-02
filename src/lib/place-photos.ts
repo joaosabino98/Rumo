@@ -17,6 +17,18 @@ const CACHE_HIT_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const CACHE_MISS_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
 const MAX_LOCAL_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB
 
+// Card containers are 16:9 (~1.78) in Discover and 16:10 (1.60) in Timeline
+const TARGET_ASPECT_RATIO = 1.68;
+const MIN_ASPECT_RATIO = 1.2;
+const MAX_ASPECT_RATIO = 2.35;
+
+function scoreAspectRatio(width: number, height: number): number | null {
+  if (width < 480 || height < 280) return null;
+  const ratio = width / height;
+  if (ratio < MIN_ASPECT_RATIO || ratio > MAX_ASPECT_RATIO) return null;
+  return Math.abs(ratio - TARGET_ASPECT_RATIO);
+}
+
 const BAD_FILENAME_RE =
   /\.svg(\?|$)|map|locator|flag|coat_of_arms|wappen|logo|icon|symbol|plan|floorplan|diagram|signature|portrait|autograph|emblem|seal_of/i;
 
@@ -99,8 +111,7 @@ function isGoodWikimediaThumbnail(
   }
   const w = thumb.width ?? 0;
   const h = thumb.height ?? 0;
-  if (w < 420 || h < 260) return null;
-  if (w < h * 0.85) return null; // skip tall vertical portraits
+  if (scoreAspectRatio(w, h) === null) return null;
 
   if (page.coordinates && page.coordinates.length > 0) {
     const coord = page.coordinates[0];
@@ -302,17 +313,22 @@ async function fetchGooglePlacesPhoto(params: {
     const photos = searchJson.places?.[0]?.photos ?? [];
     if (photos.length === 0) return null;
 
-    // Prefer landscape high-res photos
-    const best =
-      photos.find(
-        (p) =>
-          p.name &&
-          (p.widthPx ?? 0) >= (p.heightPx ?? 0) &&
-          (p.widthPx ?? 0) >= 600
-      ) ??
-      photos.find((p) => p.name) ??
-      null;
+    // Rank photos by how closely their aspect ratio matches our 16:9 / 16:10 cards
+    const ranked = photos
+      .map((p) => {
+        if (!p.name) return null;
+        const w = p.widthPx ?? 0;
+        const h = p.heightPx ?? 0;
+        const score = scoreAspectRatio(w, h);
+        if (score === null) return null;
+        // Slight preference for higher-resolution originals when aspect scores tie
+        const resBonus = w >= 1000 ? 0 : 0.08;
+        return { photo: p, score: score + resBonus };
+      })
+      .filter((x): x is { photo: GooglePlacePhotoEntry; score: number } => x !== null)
+      .sort((a, b) => a.score - b.score);
 
+    const best = ranked[0]?.photo ?? null;
     if (!best?.name) return null;
 
     const mediaController = new AbortController();
