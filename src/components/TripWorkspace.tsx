@@ -1461,8 +1461,12 @@ export function TripWorkspace({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/48 via-transparent to-black/20" />
 
-            {/* Top-left Station & Time Pill */}
-            <div className="absolute left-3.5 top-3.5 flex flex-wrap items-center gap-2">
+            {/* Station & Time Pill (bottom-left in narrow comparison columns so it never overlaps organizer controls) */}
+            <div
+              className={`absolute flex flex-wrap items-center gap-2 ${
+                inForkColumn ? "bottom-2.5 left-2.5 right-2.5" : "left-3.5 top-3.5"
+              }`}
+            >
               {data.isOrganizer ? (
                 <button
                   type="button"
@@ -1471,7 +1475,7 @@ export function TripWorkspace({
                     openQuickTimeEditor(stop);
                   }}
                   title={t.editTime}
-                  className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md transition-colors hover:bg-[#101826]"
+                  className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#101826]/85 px-2.5 py-1 text-xs font-semibold tabular-nums text-white backdrop-blur-md transition-colors hover:bg-[#101826] sm:gap-2 sm:px-3 sm:py-1.5"
                 >
                   <span
                     className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
@@ -1481,12 +1485,16 @@ export function TripWorkspace({
                   </span>
                   <span>
                     {stop.plannedStart || "--:--"}
-                    {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                    {stop.plannedEnd
+                      ? inForkColumn
+                        ? `–${stop.plannedEnd}`
+                        : ` – ${stop.plannedEnd}`
+                      : ""}
                   </span>
-                  <Clock className="h-3 w-3 text-[#E6C27A]/90" />
+                  <Clock className="h-3 w-3 shrink-0 text-[#E6C27A]/90" />
                 </button>
               ) : (
-                <div className="flex items-center gap-2 rounded-full bg-[#101826]/85 px-3 py-1.5 text-xs font-semibold tabular-nums text-white backdrop-blur-md">
+                <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#101826]/85 px-2.5 py-1 text-xs font-semibold tabular-nums text-white backdrop-blur-md sm:gap-2 sm:px-3 sm:py-1.5">
                   <span
                     className="flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
                     style={{ backgroundColor: lineColor }}
@@ -1495,7 +1503,11 @@ export function TripWorkspace({
                   </span>
                   <span>
                     {stop.plannedStart || "--:--"}
-                    {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                    {stop.plannedEnd
+                      ? inForkColumn
+                        ? `–${stop.plannedEnd}`
+                        : ` – ${stop.plannedEnd}`
+                      : ""}
                   </span>
                 </div>
               )}
@@ -1719,18 +1731,26 @@ export function TripWorkspace({
                   openQuickTimeEditor(stop);
                 }}
                 title={t.editTime}
-                className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 font-semibold tabular-nums text-[var(--ink-primary)] ring-1 ring-[var(--border-hairline)] transition-colors hover:bg-white hover:ring-[var(--ink-primary)]"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/90 px-2.5 py-0.5 font-semibold tabular-nums text-[var(--ink-primary)] ring-1 ring-[var(--border-hairline)] transition-colors hover:bg-white hover:ring-[var(--ink-primary)]"
               >
                 <span>
                   {stop.plannedStart || "--:--"}
-                  {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                  {stop.plannedEnd
+                    ? inForkColumn
+                      ? `–${stop.plannedEnd}`
+                      : ` – ${stop.plannedEnd}`
+                    : ""}
                 </span>
-                <Clock className="h-3 w-3 text-[var(--ink-muted)]" />
+                <Clock className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
               </button>
             ) : (
-              <span className="font-semibold tabular-nums text-[var(--ink-primary)]">
+              <span className="whitespace-nowrap font-semibold tabular-nums text-[var(--ink-primary)]">
                 {stop.plannedStart || "--:--"}
-                {stop.plannedEnd ? ` – ${stop.plannedEnd}` : ""}
+                {stop.plannedEnd
+                  ? inForkColumn
+                    ? `–${stop.plannedEnd}`
+                    : ` – ${stop.plannedEnd}`
+                  : ""}
               </span>
             )}
             <span className="rounded-full bg-[var(--bg-stone)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--ink-primary)]">
@@ -2940,27 +2960,29 @@ export function TripWorkspace({
                                   <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 md:pb-0">
                                     {/* Track A Column */}
                                     <div className="w-[86%] shrink-0 snap-start space-y-3 rounded-2xl border border-[#8E1B2E]/20 bg-[#8E1B2E]/[0.03] p-3 sm:rounded-3xl sm:p-3.5 md:w-auto">
-                                      <div className="flex items-center justify-between gap-2 px-1">
-                                        <div className="flex min-w-0 items-center gap-2">
+                                      <div className="space-y-1.5 px-1">
+                                        <div className="flex items-center gap-2">
                                           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#8E1B2E]" />
-                                          <span className="truncate text-xs font-bold text-[#8E1B2E]">
+                                          <span className="text-xs font-bold leading-snug text-[#8E1B2E]">
                                             {optA.label}
                                           </span>
-                                          <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-secondary)]">
                                             {forkSubtotalA > 0
                                               ? `+${formatEur(forkSubtotalA, locale)}`
                                               : t.freeStopCost}
                                           </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setDayOverride(day.id, "a")
+                                            }
+                                            className="shrink-0 rounded-full bg-[#8E1B2E] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                          >
+                                            {t.chooseForToday}
+                                          </button>
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDayOverride(day.id, "a")
-                                          }
-                                          className="shrink-0 rounded-full bg-[#8E1B2E] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
-                                        >
-                                          {t.chooseForToday}
-                                        </button>
                                       </div>
 
                                       {seg.a.length > 0 ? (
@@ -2984,27 +3006,29 @@ export function TripWorkspace({
 
                                     {/* Track B Column */}
                                     <div className="w-[86%] shrink-0 snap-start space-y-3 rounded-2xl border border-[#156F52]/20 bg-[#156F52]/[0.03] p-3 sm:rounded-3xl sm:p-3.5 md:w-auto">
-                                      <div className="flex items-center justify-between gap-2 px-1">
-                                        <div className="flex min-w-0 items-center gap-2">
+                                      <div className="space-y-1.5 px-1">
+                                        <div className="flex items-center gap-2">
                                           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#156F52]" />
-                                          <span className="truncate text-xs font-bold text-[#156F52]">
+                                          <span className="text-xs font-bold leading-snug text-[#156F52]">
                                             {optB.label}
                                           </span>
-                                          <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-[11px] font-semibold tabular-nums text-[var(--ink-secondary)]">
                                             {forkSubtotalB > 0
                                               ? `+${formatEur(forkSubtotalB, locale)}`
                                               : t.freeStopCost}
                                           </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setDayOverride(day.id, "b")
+                                            }
+                                            className="shrink-0 rounded-full bg-[#156F52] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                          >
+                                            {t.chooseForToday}
+                                          </button>
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDayOverride(day.id, "b")
-                                          }
-                                          className="shrink-0 rounded-full bg-[#156F52] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
-                                        >
-                                          {t.chooseForToday}
-                                        </button>
                                       </div>
 
                                       {seg.b.length > 0 ? (
