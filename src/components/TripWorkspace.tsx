@@ -2312,184 +2312,206 @@ export function TripWorkspace({
           <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-11">
             {/* High-Visibility Route Rhythm & Per-Day Mix-and-Match Switcher */}
             {hasParallelOptions && (
-              <section
-                className="mb-8 overflow-hidden rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-2xs sm:p-5"
-                style={{
-                  borderLeftWidth: "5px",
-                  borderLeftColor: bannerAccentColor,
-                }}
-              >
-                <div className="flex flex-col justify-between gap-3.5 lg:flex-row lg:items-center">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="mr-1 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                      <GitFork
-                        className="h-3.5 w-3.5"
-                        style={{ color: bannerAccentColor }}
-                      />
-                      {t.routeStyleLabel}
-                    </span>
+              <section className="mb-6 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 shadow-2xs sm:mb-8 sm:rounded-3xl sm:p-4">
+                {(() => {
+                  const isDayScoped = Boolean(activeDay && activeDayHasFork);
+                  const currentValue: OptionFilter = isDayScoped
+                    ? activeDayEffectiveOpt
+                    : optionPrefs.defaultOption;
+                  const activeDotColor =
+                    currentValue === "a"
+                      ? "#8E1B2E"
+                      : currentValue === "b"
+                      ? "#156F52"
+                      : "#141B26";
+                  const costLabelA = formatEur(
+                    isDayScoped
+                      ? activeDayCostA
+                      : optA.row?.passAdjustedTotalEur ?? tripRawCostA,
+                    locale
+                  );
+                  const costLabelB = formatEur(
+                    isDayScoped
+                      ? activeDayCostB
+                      : optB.row?.passAdjustedTotalEur ?? tripRawCostB,
+                    locale
+                  );
+                  const handlePickOption = (next: OptionFilter) => {
+                    if (isDayScoped && activeDay) {
+                      setDayOverride(activeDay.id, next);
+                    } else {
+                      switchDefaultOption(next);
+                    }
+                  };
 
-                    <div className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-[var(--bg-stone)]/75 p-1">
-                      <button
-                        type="button"
-                        onClick={() => switchDefaultOption("a")}
-                        className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          optionPrefs.defaultOption === "a"
-                            ? "bg-[#8E1B2E] text-white shadow-xs"
-                            : "text-[var(--ink-primary)] hover:bg-white/80"
-                        }`}
-                      >
-                        <span>{optA.label}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
-                            optionPrefs.defaultOption === "a"
-                              ? "bg-white/20 text-white"
-                              : "bg-white text-[var(--ink-secondary)]"
+                  return (
+                    <div className="space-y-3">
+                      {/* Header Row: Context Title + Light Secondary Actions */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: activeDotColor }}
+                          />
+                          <span className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                            {isDayScoped && activeDay
+                              ? `${t.routeStyleLabel} · ${t.day} ${activeDay.dayIndex}`
+                              : t.routeStyleLabel}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handlePickOption("compare")}
+                            className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                              currentValue === "compare"
+                                ? "bg-[#141B26] text-white shadow-2xs"
+                                : "text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
+                            }`}
+                          >
+                            {t.compareOptions}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setOnboardingMode("cards_only")}
+                            title={t.viewCardsAction}
+                            aria-label={t.viewCardsAction}
+                            className="inline-flex items-center gap-1 rounded-full p-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)] sm:px-2.5 sm:py-1"
+                          >
+                            <LayoutGrid className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+                            <span className="hidden text-xs font-medium sm:inline">
+                              {t.viewCardsAction}
+                            </span>
+                          </button>
+
+                          {data.isOrganizer && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOptDraftA(optA.label);
+                                setOptDraftB(optB.label);
+                                setEditingOptions((v) => !v);
+                              }}
+                              title={t.editOptionNames}
+                              aria-label={t.editOptionNames}
+                              className={`inline-flex items-center gap-1 rounded-full p-1.5 transition-colors sm:px-2.5 sm:py-1 ${
+                                editingOptions
+                                  ? "bg-[var(--bg-stone)] text-[var(--ink-primary)]"
+                                  : "text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)] hover:text-[var(--ink-primary)]"
+                              }`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span className="hidden text-xs font-medium sm:inline">
+                                {t.editOptionNames}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Symmetric 2-Column Switch (never wraps onto 2 lines on mobile) */}
+                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-[var(--bg-stone)]/85 p-1">
+                        <button
+                          type="button"
+                          onClick={() => handlePickOption("a")}
+                          className={`flex flex-col items-center justify-center rounded-lg px-2.5 py-2 text-center transition-all sm:flex-row sm:gap-2 ${
+                            currentValue === "a"
+                              ? "bg-[#8E1B2E] text-white shadow-xs"
+                              : "text-[var(--ink-primary)] hover:bg-white/70"
                           }`}
                         >
-                          {formatEur(
-                            optA.row?.passAdjustedTotalEur ?? tripRawCostA,
-                            locale
-                          )}
-                        </span>
-                      </button>
+                          <span className="max-w-full truncate text-xs font-semibold leading-tight">
+                            {optA.label}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[11px] font-medium tabular-nums sm:mt-0 ${
+                              currentValue === "a"
+                                ? "text-white/80"
+                                : "text-[var(--ink-secondary)]"
+                            }`}
+                          >
+                            {costLabelA}
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => switchDefaultOption("b")}
-                        className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          optionPrefs.defaultOption === "b"
-                            ? "bg-[#156F52] text-white shadow-xs"
-                            : "text-[var(--ink-primary)] hover:bg-white/80"
-                        }`}
-                      >
-                        <span>{optB.label}</span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
-                            optionPrefs.defaultOption === "b"
-                              ? "bg-white/20 text-white"
-                              : "bg-white text-[var(--ink-secondary)]"
+                        <button
+                          type="button"
+                          onClick={() => handlePickOption("b")}
+                          className={`flex flex-col items-center justify-center rounded-lg px-2.5 py-2 text-center transition-all sm:flex-row sm:gap-2 ${
+                            currentValue === "b"
+                              ? "bg-[#156F52] text-white shadow-xs"
+                              : "text-[var(--ink-primary)] hover:bg-white/70"
                           }`}
                         >
-                          {formatEur(
-                            optB.row?.passAdjustedTotalEur ?? tripRawCostB,
-                            locale
-                          )}
-                        </span>
-                      </button>
+                          <span className="max-w-full truncate text-xs font-semibold leading-tight">
+                            {optB.label}
+                          </span>
+                          <span
+                            className={`mt-0.5 text-[11px] font-medium tabular-nums sm:mt-0 ${
+                              currentValue === "b"
+                                ? "text-white/80"
+                                : "text-[var(--ink-secondary)]"
+                            }`}
+                          >
+                            {costLabelB}
+                          </span>
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        onClick={() => switchDefaultOption("compare")}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                          optionPrefs.defaultOption === "compare"
-                            ? "bg-[#141B26] text-white shadow-xs"
-                            : "text-[var(--ink-secondary)] hover:bg-white/80 hover:text-[var(--ink-primary)]"
-                        }`}
-                      >
-                        {t.compareOptions}
-                      </button>
+                      {/* Subtle Contextual Footer (only when day differs from default, or all-days has overrides) */}
+                      {isDayScoped && activeDay && isActiveDayCustom && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
+                          <span className="text-[var(--ink-secondary)]">
+                            {t.customDayBadge}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                switchDefaultOption(activeDayEffectiveOpt)
+                              }
+                              className="font-semibold text-[var(--ink-primary)] hover:underline"
+                            >
+                              {t.applyToAllDays}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDayOverride(
+                                  activeDay.id,
+                                  optionPrefs.defaultOption
+                                )
+                              }
+                              className="inline-flex items-center gap-1 font-semibold text-[#8A6218] hover:underline"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              {t.resetToDefault}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {personalizedCost.hasCustomDays && !activeDay && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
+                          <span className="tabular-nums text-[var(--ink-secondary)]">
+                            {formatEur(personalizedCost.rawTotal, locale)} (
+                            {t.rawTicketsTotal})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => applyDefaultToAllDays()}
+                            className="inline-flex items-center gap-1 font-semibold text-[#8A6218] hover:underline"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            {t.applyToAllDays}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-
-                  {/* Right Actions: View Cards + Personalized Mix-and-Match Reset + Organizer Rename */}
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {personalizedCost.hasCustomDays && !activeDay && (
-                      <button
-                        type="button"
-                        onClick={() => applyDefaultToAllDays()}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#A67C2E]/35 bg-[#A67C2E]/10 px-3 py-1.5 text-[11px] font-semibold tabular-nums text-[#8A6218] hover:bg-[#A67C2E]/18"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>
-                          {formatEur(personalizedCost.rawTotal, locale)} (
-                          {t.rawTicketsTotal}) · {t.applyToAllDays}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setOnboardingMode("cards_only")}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
-                    >
-                      <LayoutGrid className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
-                      {t.viewCardsAction}
-                    </button>
-
-                    {data.isOrganizer && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOptDraftA(optA.label);
-                          setOptDraftB(optB.label);
-                          setEditingOptions((v) => !v);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        {t.editOptionNames}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Per-Day Mix-and-Match Bar (when viewing a split day) */}
-                {activeDay && activeDayHasFork && (
-                  <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-hairline)] pt-3.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="mr-1 font-semibold text-[var(--ink-secondary)]">
-                        {t.onlyThisDay} ({t.day} {activeDay.dayIndex}):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setDayOverride(activeDay.id, "a")}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
-                          activeDayEffectiveOpt === "a"
-                            ? "bg-[#8E1B2E] text-white"
-                            : "bg-[var(--bg-stone)] text-[var(--ink-primary)] hover:bg-[#E5DFD4]"
-                        }`}
-                      >
-                        {optA.label} · {formatEur(activeDayCostA, locale)}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDayOverride(activeDay.id, "b")}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
-                          activeDayEffectiveOpt === "b"
-                            ? "bg-[#156F52] text-white"
-                            : "bg-[var(--bg-stone)] text-[var(--ink-primary)] hover:bg-[#E5DFD4]"
-                        }`}
-                      >
-                        {optB.label} · {formatEur(activeDayCostB, locale)}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDayOverride(activeDay.id, "compare")}
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
-                          activeDayEffectiveOpt === "compare"
-                            ? "bg-[#141B26] text-white"
-                            : "bg-[var(--bg-stone)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                        }`}
-                      >
-                        {t.compareOptions}
-                      </button>
-                    </div>
-
-                    {isActiveDayCustom && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDayOverride(activeDay.id, optionPrefs.defaultOption)
-                        }
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A6218] hover:underline"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        {t.customDayBadge} · {t.resetToDefault}
-                      </button>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
 
                 {editingOptions && data.isOrganizer && (
                   <form
@@ -2870,6 +2892,21 @@ export function TripWorkspace({
                                 (sum, s) => sum + (s.estimatedCostEur || 0),
                                 0
                               );
+                              const allForkStops = [...seg.a, ...seg.b];
+                              const forkStarts = allForkStops
+                                .map((s) => s.plannedStart)
+                                .filter(Boolean)
+                                .sort();
+                              const forkEnds = allForkStops
+                                .map((s) => s.plannedEnd)
+                                .filter(Boolean)
+                                .sort();
+                              const forkTimeRange =
+                                forkStarts.length > 0
+                                  ? forkEnds.length > 0
+                                    ? `${forkStarts[0]} – ${forkEnds[forkEnds.length - 1]}`
+                                    : forkStarts[0]
+                                  : "";
                               const branchOrigin = lastPoint
                                 ? {
                                     lat: lastPoint.lat,
@@ -2882,44 +2919,34 @@ export function TripWorkspace({
                               return (
                                 <div
                                   key={`fork-${day.id}-${segIdx}`}
-                                  className="space-y-2"
+                                  className="space-y-3"
                                 >
-                                  {/* Visual Y-Split Connector */}
-                                  <div className="flex flex-col items-center">
-                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#101826] px-4 py-1.5 text-xs font-semibold text-white shadow-sm">
-                                      <GitFork className="h-3.5 w-3.5 text-[#E6C27A]" />
-                                      {t.parallelWindow}
+                                  {/* Editorial Split Divider with Time Window */}
+                                  <div className="flex items-center gap-3 py-1">
+                                    <div className="h-px flex-1 bg-[var(--border-hairline)]" />
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1 text-[11px] font-semibold text-[var(--ink-primary)] shadow-2xs">
+                                      <GitFork className="h-3 w-3 text-[var(--accent-brass)]" />
+                                      <span>{t.parallelWindow}</span>
+                                      {forkTimeRange && (
+                                        <span className="tabular-nums text-[var(--ink-secondary)]">
+                                          · {forkTimeRange}
+                                        </span>
+                                      )}
                                     </span>
-                                    <svg
-                                      aria-hidden="true"
-                                      viewBox="0 0 240 28"
-                                      className="hidden h-7 w-60 md:block"
-                                      fill="none"
-                                    >
-                                      <path
-                                        d="M120 0 C120 14, 40 12, 40 28"
-                                        stroke="#8E1B2E"
-                                        strokeWidth="2"
-                                        strokeDasharray="4 3"
-                                      />
-                                      <path
-                                        d="M120 0 C120 14, 200 12, 200 28"
-                                        stroke="#156F52"
-                                        strokeWidth="2"
-                                        strokeDasharray="4 3"
-                                      />
-                                    </svg>
+                                    <div className="h-px flex-1 bg-[var(--border-hairline)]" />
                                   </div>
 
-                                  <div className="grid gap-4 md:grid-cols-2">
-                                    {/* Track A Stage */}
-                                    <div className="space-y-3 rounded-3xl border border-[#8E1B2E]/25 border-t-4 border-t-[#8E1B2E] bg-[#8E1B2E]/[0.03] p-3.5 sm:p-4">
-                                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 shadow-2xs">
-                                        <div>
-                                          <span className="block text-xs font-bold text-[#8E1B2E]">
+                                  {/* Mobile: horizontal snap carousel with peek; Desktop: 2-column grid */}
+                                  <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 md:pb-0">
+                                    {/* Track A Column */}
+                                    <div className="w-[86%] shrink-0 snap-start space-y-3 rounded-2xl border border-[#8E1B2E]/20 bg-[#8E1B2E]/[0.03] p-3 sm:rounded-3xl sm:p-3.5 md:w-auto">
+                                      <div className="flex items-center justify-between gap-2 px-1">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#8E1B2E]" />
+                                          <span className="truncate text-xs font-bold text-[#8E1B2E]">
                                             {optA.label}
                                           </span>
-                                          <span className="text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                          <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
                                             {forkSubtotalA > 0
                                               ? `+${formatEur(forkSubtotalA, locale)}`
                                               : t.freeStopCost}
@@ -2930,30 +2957,40 @@ export function TripWorkspace({
                                           onClick={() =>
                                             setDayOverride(day.id, "a")
                                           }
-                                          className="rounded-full bg-[#8E1B2E] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                          className="shrink-0 rounded-full bg-[#8E1B2E] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
                                         >
                                           {t.chooseForToday}
                                         </button>
                                       </div>
-                                      {seg.a.map((s) =>
-                                        renderStopCard(
-                                          s,
-                                          `${s.sortOrder}A`,
-                                          day,
-                                          branchOrigin,
-                                          true
+
+                                      {seg.a.length > 0 ? (
+                                        seg.a.map((s) =>
+                                          renderStopCard(
+                                            s,
+                                            `${s.sortOrder}A`,
+                                            day,
+                                            branchOrigin,
+                                            true
+                                          )
                                         )
+                                      ) : (
+                                        <p className="rounded-2xl border border-dashed border-[#8E1B2E]/25 bg-white/70 px-3.5 py-5 text-center text-xs text-[var(--ink-secondary)]">
+                                          {locale === "pt-PT"
+                                            ? "Tempo livre neste horário"
+                                            : "Free time in this window"}
+                                        </p>
                                       )}
                                     </div>
 
-                                    {/* Track B Stage */}
-                                    <div className="space-y-3 rounded-3xl border border-[#156F52]/25 border-t-4 border-t-[#156F52] bg-[#156F52]/[0.03] p-3.5 sm:p-4">
-                                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white px-3.5 py-2.5 shadow-2xs">
-                                        <div>
-                                          <span className="block text-xs font-bold text-[#156F52]">
+                                    {/* Track B Column */}
+                                    <div className="w-[86%] shrink-0 snap-start space-y-3 rounded-2xl border border-[#156F52]/20 bg-[#156F52]/[0.03] p-3 sm:rounded-3xl sm:p-3.5 md:w-auto">
+                                      <div className="flex items-center justify-between gap-2 px-1">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#156F52]" />
+                                          <span className="truncate text-xs font-bold text-[#156F52]">
                                             {optB.label}
                                           </span>
-                                          <span className="text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
+                                          <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--ink-secondary)]">
                                             {forkSubtotalB > 0
                                               ? `+${formatEur(forkSubtotalB, locale)}`
                                               : t.freeStopCost}
@@ -2964,19 +3001,28 @@ export function TripWorkspace({
                                           onClick={() =>
                                             setDayOverride(day.id, "b")
                                           }
-                                          className="rounded-full bg-[#156F52] px-3 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                                          className="shrink-0 rounded-full bg-[#156F52] px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
                                         >
                                           {t.chooseForToday}
                                         </button>
                                       </div>
-                                      {seg.b.map((s) =>
-                                        renderStopCard(
-                                          s,
-                                          `${s.sortOrder}B`,
-                                          day,
-                                          branchOrigin,
-                                          true
+
+                                      {seg.b.length > 0 ? (
+                                        seg.b.map((s) =>
+                                          renderStopCard(
+                                            s,
+                                            `${s.sortOrder}B`,
+                                            day,
+                                            branchOrigin,
+                                            true
+                                          )
                                         )
+                                      ) : (
+                                        <p className="rounded-2xl border border-dashed border-[#156F52]/25 bg-white/70 px-3.5 py-5 text-center text-xs text-[var(--ink-secondary)]">
+                                          {locale === "pt-PT"
+                                            ? "Tempo livre neste horário"
+                                            : "Free time in this window"}
+                                        </p>
                                       )}
                                     </div>
                                   </div>
