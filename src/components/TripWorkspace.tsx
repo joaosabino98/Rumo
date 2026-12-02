@@ -74,6 +74,7 @@ import {
   preferredTravelMode,
   type MapProvider,
 } from "@/lib/maps";
+import { haversineMeters } from "@/lib/geo";
 import { loadTripOffline, saveTripOffline } from "@/lib/offline-db";
 import {
   WeatherIcon,
@@ -288,6 +289,9 @@ export function TripWorkspace({
   const [showPinModal, setShowPinModal] = useState(false);
   const [showAddStop, setShowAddStop] = useState(false);
   const [editingStop, setEditingStop] = useState<StopRow | null>(null);
+  const [scheduleOptionalToDayId, setScheduleOptionalToDayId] = useState<
+    string | null
+  >(null);
   const [addStopPrefill, setAddStopPrefill] = useState<PlacePrefill | null>(
     null
   );
@@ -1009,6 +1013,35 @@ export function TripWorkspace({
       return !s.optionKey || s.optionKey === target;
     });
   }, [data.stops, visibleStops, selectedDayId, optionPrefs, hasParallelOptions]);
+
+  const dayCentroids = useMemo(() => {
+    return data.days.flatMap((day) => {
+      const dayStops = data.stops.filter((s) => s.dayId === day.id);
+      if (dayStops.length === 0) return [];
+      const lat =
+        dayStops.reduce((sum, s) => sum + s.lat, 0) / dayStops.length;
+      const lng =
+        dayStops.reduce((sum, s) => sum + s.lng, 0) / dayStops.length;
+      return [{ day, lat, lng }];
+    });
+  }, [data.days, data.stops]);
+
+  const findNearestDayForStop = useCallback(
+    (stop: StopRow): DayRow | null => {
+      if (dayCentroids.length === 0) return data.days[0] ?? null;
+      let best: DayRow | null = null;
+      let bestDist = Infinity;
+      for (const entry of dayCentroids) {
+        const d = haversineMeters(stop.lat, stop.lng, entry.lat, entry.lng);
+        if (d < bestDist) {
+          bestDist = d;
+          best = entry.day;
+        }
+      }
+      return best;
+    },
+    [dayCentroids, data.days]
+  );
 
   const poolStops = useMemo(
     () => data.stops.filter((s) => s.dayId === null),
@@ -3123,6 +3156,12 @@ export function TripWorkspace({
                           stop.priceInfoPt,
                           stop.priceInfoEn
                         );
+                        const nearestDay = findNearestDayForStop(stop);
+                        const targetScheduleDayId =
+                          selectedDayId !== "all"
+                            ? selectedDayId
+                            : nearestDay?.id ?? data.days[0]?.id ?? null;
+
                         return (
                           <div
                             key={stop.id}
@@ -3138,6 +3177,18 @@ export function TripWorkspace({
                                 <p className="font-display text-lg font-medium text-[var(--ink-primary)]">
                                   {stop.name}
                                 </p>
+                                {nearestDay && (
+                                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                                    <span
+                                      className="h-1.5 w-1.5 rounded-full"
+                                      style={{
+                                        backgroundColor:
+                                          nearestDay.themeColorHex,
+                                      }}
+                                    />
+                                    {t.nearDayLabel} {nearestDay.dayIndex}
+                                  </span>
+                                )}
                                 {poolPrice && (
                                   <span className="rounded-full bg-[var(--bg-stone)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
                                     {poolPrice}
@@ -3160,16 +3211,37 @@ export function TripWorkspace({
                               )}
                             </div>
                             {data.isOrganizer && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingStop(stop);
-                                  setShowAddStop(true);
-                                }}
-                                className="shrink-0 rounded-full border border-[var(--border-hairline)] px-3 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-                              >
-                                {t.editStop}
-                              </button>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingStop(stop);
+                                    setScheduleOptionalToDayId(
+                                      targetScheduleDayId
+                                    );
+                                    setAddStopPrefill(null);
+                                    setShowAddStop(true);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#243044]"
+                                >
+                                  <CalendarDays className="h-3.5 w-3.5" />
+                                  {t.schedulePlace}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingStop(stop);
+                                    setScheduleOptionalToDayId(null);
+                                    setAddStopPrefill(null);
+                                    setShowAddStop(true);
+                                  }}
+                                  title={t.editStop}
+                                  aria-label={t.editStop}
+                                  className="rounded-full border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -3542,6 +3614,7 @@ export function TripWorkspace({
           centerLat={data.trip.centerLat}
           centerLng={data.trip.centerLng}
           days={data.days}
+          stops={data.stops}
           itineraryOptions={itineraryOptions}
           defaultDayId={
             selectedDayId === "all"
@@ -3549,12 +3622,14 @@ export function TripWorkspace({
               : selectedDayId
           }
           editStop={editingStop}
+          scheduleOptionalToDayId={scheduleOptionalToDayId}
           prefillPlace={addStopPrefill}
           locale={locale}
           t={t}
           onClose={() => {
             setShowAddStop(false);
             setEditingStop(null);
+            setScheduleOptionalToDayId(null);
             setAddStopPrefill(null);
           }}
           onSaved={async (result) => {

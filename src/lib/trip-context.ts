@@ -22,6 +22,7 @@ Output rules:
 - Always return valid JSON matching the schema.
 - "reply": Your concise, helpful answer in plain Markdown (short paragraphs, **bold** for dish/place names, and simple "- " bullets when listing items).
 - "places": Include 2 to 5 concrete, real venues ONLY when the traveler is asking for specific places to eat, drink, visit, or explore (including follow-ups like "where can we eat that near the end of Day 2?"). Leave "places" as an empty array [] for general informational questions (e.g., traditional dishes, etiquette, tipping, transit rules, packing). Never duplicate places already in the itinerary unless explicitly asked.
+- "suggestedDayIndex": Inside each item of "places", if the traveler's request mentions or refers to a specific day (by day number, date, weekday, "first/last day", or a stop belonging to a specific day), you MUST set "suggestedDayIndex" to that exact dayIndex integer. If no specific day is requested, set it to null.
 - "followUps": Provide 2 to 3 short, natural follow-up questions in the traveler's language that build on your answer and the actual trip itinerary (for example, suggesting where to try a mentioned dish near the last stop of a day).`;
 
 export interface TripContextInput {
@@ -216,6 +217,7 @@ export interface EnrichedPlaceCandidate {
     clusterNameEn: string;
     distanceMeters: number | null;
     distanceFromStayMeters: number | null;
+    reason?: "requested" | "proximity";
   };
 }
 
@@ -282,8 +284,8 @@ export async function enrichPlaceCandidates(params: {
     ? days.find((d) => d.id === focusDayId) ?? null
     : null;
 
-  const resolved = await Promise.all(
-    rawCandidates.slice(0, 5).map(async (c) => {
+  const resolved: (EnrichedPlaceCandidate | null)[] = await Promise.all(
+    rawCandidates.slice(0, 5).map(async (c): Promise<EnrichedPlaceCandidate | null> => {
       const primaryQuery = (c.searchQuery || "").trim();
       const fallbackQuery = `${c.name} ${trip.destinationName}`.trim();
 
@@ -412,6 +414,9 @@ export async function enrichPlaceCandidates(params: {
             ? bestDistanceMeters
             : null,
           distanceFromStayMeters: distanceFromStay,
+          reason: (preferredDay ? "requested" : "proximity") as
+            | "requested"
+            | "proximity",
         },
       };
     })

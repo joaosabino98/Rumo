@@ -46,6 +46,9 @@ export interface PlacePrefill {
   priceInfo?: string;
   notes?: string;
   dayId?: string | null;
+  imageUrl?: string;
+  imageAttribution?: string;
+  source?: "user" | "ai_recommended" | "group_suggestion";
 }
 
 interface DiscoverCandidate {
@@ -69,6 +72,7 @@ interface DiscoverCandidate {
     clusterNameEn: string;
     distanceMeters: number | null;
     distanceFromStayMeters: number | null;
+    reason?: "requested" | "proximity";
   };
 }
 
@@ -252,11 +256,6 @@ export function DiscoverAiPanel({
   const [error, setError] = useState<string | null>(null);
   const [addedNames, setAddedNames] = useState<Set<string>>(new Set());
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
-  const [parallelPickerKey, setParallelPickerKey] = useState<string | null>(
-    null
-  );
-  const [parallelDayId, setParallelDayId] = useState<string | null>(null);
-  const [addingParallel, setAddingParallel] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const optA = useMemo(
@@ -511,7 +510,7 @@ export function DiscoverAiPanel({
     void sendGuideMessage(prompt);
   }
 
-  function handleChooseAnotherDay(c: DiscoverCandidate) {
+  function handleScheduleCandidate(c: DiscoverCandidate) {
     if (!onAddPlace) return;
     onAddPlace({
       name: c.name,
@@ -524,6 +523,9 @@ export function DiscoverAiPanel({
       priceInfo: pickLocale(locale, c.ticketTipPt, c.ticketTipEn),
       notes: pickLocale(locale, c.whyItFitsPt, c.whyItFitsEn),
       dayId: c.bestFit.dayId ?? null,
+      imageUrl: c.imageUrl || "",
+      imageAttribution: c.imageAttribution || "",
+      source: "ai_recommended",
     });
   }
 
@@ -556,87 +558,6 @@ export function DiscoverAiPanel({
     if (res.ok) {
       setAddedNames((prev) => new Set(prev).add(c.name));
       await onRefresh();
-    }
-  }
-
-  function openParallelPicker(cardKey: string, defaultDayId: string | null) {
-    if (parallelPickerKey === cardKey) {
-      setParallelPickerKey(null);
-      return;
-    }
-    const fallbackDay =
-      defaultDayId ||
-      days.find((d) => stops.some((s) => s.dayId === d.id))?.id ||
-      days[0]?.id ||
-      null;
-    setParallelDayId(fallbackDay);
-    setParallelPickerKey(cardKey);
-  }
-
-  async function handleAddAsParallel(
-    c: DiscoverCandidate,
-    targetStop: StopRow
-  ) {
-    if (!targetStop.dayId) return;
-    setAddingParallel(true);
-    try {
-      // If the existing stop is shared, move it onto Option A (keeping its exact time)
-      // and place the new alternative on Option B in the same time window.
-      let newOptionKey: "a" | "b" = "b";
-      if (targetStop.optionKey === "a") {
-        newOptionKey = "b";
-      } else if (targetStop.optionKey === "b") {
-        newOptionKey = "a";
-      } else {
-        await fetch(`/api/trips/${slug}/stops/${targetStop.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ optionKey: "a" }),
-        });
-        newOptionKey = "b";
-      }
-
-      const res = await fetch(`/api/trips/${slug}/stops`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dayId: targetStop.dayId,
-          optionKey: newOptionKey,
-          name: c.name,
-          category: c.category,
-          address: c.address,
-          lat: c.lat,
-          lng: c.lng,
-          plannedStart: targetStop.plannedStart,
-          plannedEnd: targetStop.plannedEnd,
-          durationMinutes:
-            c.estimatedDurationMinutes || targetStop.durationMinutes || 60,
-          isLocked: false,
-          isIndoor: c.isIndoor,
-          bookingStatus: "on_site",
-          priceInfoPt: c.ticketTipPt,
-          priceInfoEn: c.ticketTipEn,
-          notesPt: c.whyItFitsPt,
-          notesEn: c.whyItFitsEn,
-          imageUrl: c.imageUrl || "",
-          imageAttribution: c.imageAttribution || "",
-          source: "ai_recommended",
-        }),
-      });
-
-      if (res.ok) {
-        setAddedNames((prev) => new Set(prev).add(c.name));
-        setParallelPickerKey(null);
-        await onRefresh();
-        onParallelAdded?.({
-          newStopName: c.name,
-          targetStopName: targetStop.name,
-          targetStopTime: targetStop.plannedStart,
-          dayId: targetStop.dayId,
-        });
-      }
-    } finally {
-      setAddingParallel(false);
     }
   }
 
@@ -1110,7 +1031,9 @@ export function DiscoverAiPanel({
                                             bestDay?.themeColorHex || "#141B26",
                                         }}
                                       />
-                                      {t.bestFit}: {t.day} {c.bestFit.dayIndex}
+                                      {c.bestFit.reason === "requested"
+                                        ? `${t.fitsDayLabel} ${c.bestFit.dayIndex}`
+                                        : `${t.bestFit}: ${t.day} ${c.bestFit.dayIndex}`}
                                       {c.bestFit.distanceMeters !== null
                                         ? ` (${formatDistance(c.bestFit.distanceMeters)} ${t.distanceAway})`
                                         : ""}
@@ -1142,50 +1065,16 @@ export function DiscoverAiPanel({
                                       </span>
                                     ) : (
                                       <>
-                                        {c.bestFit.dayId && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              handleAddCandidate(
-                                                c,
-                                                c.bestFit.dayId
-                                              )
-                                            }
-                                            className="rounded-full bg-[var(--ink-primary)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#243044]"
-                                          >
-                                            {t.addToDay} {c.bestFit.dayIndex}
-                                          </button>
-                                        )}
-                                        {days.length > 0 && (
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              openParallelPicker(
-                                                `${msg.id}-${c.name}`,
-                                                c.bestFit.dayId
-                                              )
-                                            }
-                                            className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition-colors ${
-                                              parallelPickerKey ===
-                                              `${msg.id}-${c.name}`
-                                                ? "border-[var(--accent-garnet)] bg-[var(--accent-garnet)] text-white"
-                                                : "border-[var(--border-hairline)] bg-white text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-                                            }`}
-                                          >
-                                            <GitFork className="h-3.5 w-3.5" />
-                                            {t.addAsAlternative}
-                                          </button>
-                                        )}
                                         {onAddPlace && (
                                           <button
                                             type="button"
                                             onClick={() =>
-                                              handleChooseAnotherDay(c)
+                                              handleScheduleCandidate(c)
                                             }
-                                            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)]"
+                                            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#243044]"
                                           >
-                                            <CalendarDays className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
-                                            {t.chooseAnotherDay}
+                                            <CalendarDays className="h-3.5 w-3.5" />
+                                            {t.schedulePlace}
                                           </button>
                                         )}
                                         <button
@@ -1193,111 +1082,13 @@ export function DiscoverAiPanel({
                                           onClick={() =>
                                             handleAddCandidate(c, null)
                                           }
-                                          className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink-primary)]"
+                                          className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
                                         >
                                           {t.addToPool}
                                         </button>
                                       </>
                                     )}
                                   </div>
-
-                                  {!isAdded &&
-                                    parallelPickerKey ===
-                                      `${msg.id}-${c.name}` && (
-                                      <div className="mt-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5">
-                                        <div className="flex items-center justify-between gap-2">
-                                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                                            <GitFork className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
-                                            {t.chooseParallelStopPrompt}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setParallelPickerKey(null)
-                                            }
-                                            className="rounded-full p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)]"
-                                            aria-label={t.cancel}
-                                          >
-                                            <X className="h-3.5 w-3.5" />
-                                          </button>
-                                        </div>
-
-                                        <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                          {days.map((d) => {
-                                            const active =
-                                              d.id === parallelDayId;
-                                            return (
-                                              <button
-                                                key={d.id}
-                                                type="button"
-                                                onClick={() =>
-                                                  setParallelDayId(d.id)
-                                                }
-                                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                                                  active
-                                                    ? "bg-[var(--ink-primary)] text-white"
-                                                    : "border border-[var(--border-hairline)] bg-white text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                                                }`}
-                                              >
-                                                <span
-                                                  className="h-2 w-2 rounded-full"
-                                                  style={{
-                                                    backgroundColor:
-                                                      d.themeColorHex,
-                                                  }}
-                                                />
-                                                {t.day} {d.dayIndex}
-                                              </button>
-                                            );
-                                          })}
-                                        </div>
-
-                                        <div className="mt-2.5 space-y-1.5">
-                                          {stops
-                                            .filter(
-                                              (s) => s.dayId === parallelDayId
-                                            )
-                                            .sort((a, b) =>
-                                              a.sortOrder !== b.sortOrder
-                                                ? a.sortOrder - b.sortOrder
-                                                : a.plannedStart.localeCompare(
-                                                    b.plannedStart
-                                                  )
-                                            )
-                                            .map((target) => (
-                                              <button
-                                                key={target.id}
-                                                type="button"
-                                                disabled={addingParallel}
-                                                onClick={() =>
-                                                  handleAddAsParallel(c, target)
-                                                }
-                                                className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-white px-3 py-2 text-left text-xs transition-colors hover:border-[var(--ink-primary)] disabled:opacity-50"
-                                              >
-                                                <span className="flex min-w-0 items-center gap-2">
-                                                  <span className="shrink-0 font-semibold tabular-nums text-[var(--ink-secondary)]">
-                                                    {target.plannedStart ||
-                                                      "--:--"}
-                                                  </span>
-                                                  <span className="truncate font-medium text-[var(--ink-primary)]">
-                                                    {localizeVenueName(
-                                                      target.name,
-                                                      locale
-                                                    )}
-                                                  </span>
-                                                </span>
-                                                <span className="shrink-0 rounded-full bg-[var(--bg-stone)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)]">
-                                                  {target.optionKey === "a"
-                                                    ? optA.label
-                                                    : target.optionKey === "b"
-                                                    ? optB.label
-                                                    : t.wholeGroup}
-                                                </span>
-                                              </button>
-                                            ))}
-                                        </div>
-                                      </div>
-                                    )}
                                 </div>
                               </article>
                             );
