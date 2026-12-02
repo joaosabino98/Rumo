@@ -122,6 +122,8 @@ export function ensureSchema() {
       notes_pt TEXT NOT NULL DEFAULT '',
       notes_en TEXT NOT NULL DEFAULT '',
       external_url TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      image_attribution TEXT NOT NULL DEFAULT '',
       source TEXT NOT NULL DEFAULT 'user'
     );
 
@@ -160,6 +162,8 @@ export function ensureSchema() {
       author_name TEXT NOT NULL,
       author_initials TEXT NOT NULL,
       note TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      image_attribution TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'open',
       suggested_day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
       created_at TEXT NOT NULL
@@ -211,6 +215,20 @@ export function ensureSchema() {
       results_json TEXT NOT NULL,
       fetched_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS place_photo_cache (
+      cache_key TEXT PRIMARY KEY,
+      image_url TEXT NOT NULL DEFAULT '',
+      attribution TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'none',
+      fetched_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS api_usage_counters (
+      counter_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   const stayColumns = sqlite
@@ -231,6 +249,30 @@ export function ensureSchema() {
   if (!stopColumns.some((col) => col.name === "estimated_cost_eur")) {
     sqlite.exec(
       "ALTER TABLE stops ADD COLUMN estimated_cost_eur REAL NOT NULL DEFAULT 0"
+    );
+  }
+  if (!stopColumns.some((col) => col.name === "image_url")) {
+    sqlite.exec(
+      "ALTER TABLE stops ADD COLUMN image_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!stopColumns.some((col) => col.name === "image_attribution")) {
+    sqlite.exec(
+      "ALTER TABLE stops ADD COLUMN image_attribution TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
+  const suggestionColumns = sqlite
+    .prepare("PRAGMA table_info(group_suggestions)")
+    .all() as { name: string }[];
+  if (!suggestionColumns.some((col) => col.name === "image_url")) {
+    sqlite.exec(
+      "ALTER TABLE group_suggestions ADD COLUMN image_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!suggestionColumns.some((col) => col.name === "image_attribution")) {
+    sqlite.exec(
+      "ALTER TABLE group_suggestions ADD COLUMN image_attribution TEXT NOT NULL DEFAULT ''"
     );
   }
 

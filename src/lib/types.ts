@@ -114,6 +114,8 @@ export interface StopRow {
   notesPt: string;
   notesEn: string;
   externalUrl: string;
+  imageUrl?: string;
+  imageAttribution?: string;
   source: string;
 }
 
@@ -161,6 +163,8 @@ export interface GroupSuggestionWithVotes {
   authorName: string;
   authorInitials: string;
   note: string;
+  imageUrl?: string;
+  imageAttribution?: string;
   status: string;
   suggestedDayId: string | null;
   createdAt: string;

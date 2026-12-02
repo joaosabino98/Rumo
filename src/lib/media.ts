@@ -142,64 +142,35 @@ const STOP_ID_MEDIA: Record<string, EditorialMedia> = {
 };
 
 /**
- * Returns curated photography for a specific stop.
- * For seed stops, returns unique photography on highlight moments and null on brief connector stops
- * so two stops on the same day never show duplicate wallpaper.
- * For newly added user/AI stops, matches intelligently by name or category.
+ * Returns verified editorial photography for a specific stop.
+ * Priority:
+ * 1. Real persisted photo resolved for this stop (`stop.imageUrl`, destination-agnostic)
+ * 2. Curated bundled photography for the original Vienna seed highlight stops
+ * 3. `null` — degrades cleanly to a typographic card rather than repeating generic wallpaper
  */
 export function getStopEditorialMedia(
-  stop: Pick<StopRow, "id" | "name" | "address" | "category">
+  stop: Pick<
+    StopRow,
+    "id" | "name" | "address" | "category" | "imageUrl" | "imageAttribution"
+  >
 ): EditorialMedia | null {
+  const persistedUrl = (stop.imageUrl || "").trim();
+  if (persistedUrl) {
+    return {
+      src: persistedUrl,
+      altPt: stop.name,
+      altEn: stop.name,
+      captionPt: stop.imageAttribution || undefined,
+      captionEn: stop.imageAttribution || undefined,
+      focalPoint: "center 48%",
+    };
+  }
+
   if (stop.id in STOP_ID_MEDIA) {
     return STOP_ID_MEDIA[stop.id];
   }
 
-  // Connector / interlude stops in the Vienna seed stay clean typographic field notes
-  if (stop.id.startsWith("stop-d") || stop.id.startsWith("stop-pool-")) {
-    return null;
-  }
-
-  const lower = `${stop.name} ${stop.address}`.toLowerCase();
-  if (lower.includes("schönbrunn") || lower.includes("schonbrunn")) {
-    return VIENNA_GALLERY.schoenbrunnAdvent;
-  }
-  if (lower.includes("belvedere") || lower.includes("klimt")) {
-    return VIENNA_GALLERY.belvedereTwilight;
-  }
-  if (lower.includes("prunksaal") || lower.includes("bibliothek") || lower.includes("library")) {
-    return VIENNA_GALLERY.prunksaalLibrary;
-  }
-  if (lower.includes("hofburg") || lower.includes("sisi") || lower.includes("albertina")) {
-    return VIENNA_GALLERY.hofburgWinter;
-  }
-  if (lower.includes("rathaus") || lower.includes("eistraum")) {
-    return VIENNA_GALLERY.rathausIceRink;
-  }
-  if (lower.includes("spittelberg")) {
-    return VIENNA_GALLERY.spittelbergTwilight;
-  }
-  if (lower.includes("stephans") || lower.includes("graben") || lower.includes("kohlmarkt")) {
-    return VIENNA_GALLERY.grabenLights;
-  }
-
-  switch (stop.category) {
-    case "food":
-      return VIENNA_GALLERY.demelKaiserschmarrn;
-    case "market":
-      return VIENNA_GALLERY.freyungMarket;
-    case "museum":
-      return VIENNA_GALLERY.nhmHall;
-    case "church":
-    case "event":
-      return VIENNA_GALLERY.votivkircheLights;
-    case "transit":
-    case "stay":
-      return VIENNA_GALLERY.railjetWinter;
-    case "shop":
-      return VIENNA_GALLERY.spittelbergTwilight;
-    default:
-      return VIENNA_GALLERY.hofburgWinter;
-  }
+  return null;
 }
 
 export function getDayHeroMedia(dayIndex: number | null): EditorialMedia {
@@ -232,15 +203,23 @@ export function getDayChapterPlace(dayIndex: number, locale: Locale): string {
   return locale === "pt-PT" ? match.pt : match.en;
 }
 
-export function getSuggestionMedia(placeName: string): EditorialMedia {
-  const lower = placeName.toLowerCase();
-  if (lower.includes("parémi") || lower.includes("paremi") || lower.includes("boulangerie") || lower.includes("café") || lower.includes("bäck")) {
-    return VIENNA_GALLERY.demelKaiserschmarrn;
+export function getSuggestionMedia(
+  placeName: string,
+  imageUrl?: string,
+  id?: string
+): EditorialMedia | null {
+  const persisted = (imageUrl || "").trim();
+  if (persisted) {
+    return {
+      src: persisted,
+      altPt: placeName,
+      altEn: placeName,
+      focalPoint: "center 48%",
+    };
   }
-  if (lower.includes("salm") || lower.includes("belvedere")) {
-    return VIENNA_GALLERY.belvedereTwilight;
-  }
-  return VIENNA_GALLERY.spittelbergTwilight;
+  if (id === "sug-viena-1") return VIENNA_GALLERY.demelKaiserschmarrn;
+  if (id === "sug-viena-2") return VIENNA_GALLERY.belvedereTwilight;
+  return null;
 }
 
 const EN_VENUE_TITLES: Record<string, string> = {

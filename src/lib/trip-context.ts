@@ -1,5 +1,6 @@
 import { haversineMeters } from "@/lib/geo";
 import { searchPhotonPlaces } from "@/lib/photon";
+import { resolvePlacePhoto } from "@/lib/place-photos";
 
 /**
  * Editable base prompt for Rumo's Local Guide in the Discover tab.
@@ -206,6 +207,8 @@ export interface EnrichedPlaceCandidate {
   whyItFitsEn: string;
   ticketTipPt: string;
   ticketTipEn: string;
+  imageUrl: string;
+  imageAttribution: string;
   bestFit: {
     dayId: string | null;
     dayIndex: number | null;
@@ -376,6 +379,13 @@ export async function enrichPlaceCandidates(params: {
         ? haversineMeters(resolvedLat, resolvedLng, stay.lat, stay.lng)
         : null;
 
+      const photo = await resolvePlacePhoto({
+        name: c.name,
+        destinationName: trip.destinationName,
+        lat: resolvedLat,
+        lng: resolvedLng,
+      });
+
       return {
         name: c.name,
         address: resolvedAddress,
@@ -391,6 +401,8 @@ export async function enrichPlaceCandidates(params: {
         whyItFitsEn: c.whyItFitsEn,
         ticketTipPt: c.ticketTipPt,
         ticketTipEn: c.ticketTipEn,
+        imageUrl: photo?.imageUrl ?? "",
+        imageAttribution: photo?.attribution ?? "",
         bestFit: {
           dayId: bestDayId,
           dayIndex: bestDayIndex,
@@ -405,7 +417,15 @@ export async function enrichPlaceCandidates(params: {
     })
   );
 
-  return resolved.filter(
-    (item): item is EnrichedPlaceCandidate => item !== null
-  );
+  const seenImages = new Set<string>();
+  return resolved
+    .filter((item): item is EnrichedPlaceCandidate => item !== null)
+    .map((item) => {
+      if (!item.imageUrl) return item;
+      if (seenImages.has(item.imageUrl)) {
+        return { ...item, imageUrl: "", imageAttribution: "" };
+      }
+      seenImages.add(item.imageUrl);
+      return item;
+    });
 }

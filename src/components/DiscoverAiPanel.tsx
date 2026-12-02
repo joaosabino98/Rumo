@@ -27,7 +27,6 @@ import { formatDistance } from "@/lib/geo";
 import { formatShortDate, pickLocale, type Dict, type Locale } from "@/lib/i18n";
 import {
   VIENNA_GALLERY,
-  getStopEditorialMedia,
   localizeVenueName,
 } from "@/lib/media";
 import {
@@ -61,6 +60,8 @@ interface DiscoverCandidate {
   whyItFitsEn: string;
   ticketTipPt: string;
   ticketTipEn: string;
+  imageUrl?: string;
+  imageAttribution?: string;
   bestFit: {
     dayId: string | null;
     dayIndex: number | null;
@@ -250,6 +251,7 @@ export function DiscoverAiPanel({
   const [planningFull, setPlanningFull] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [addedNames, setAddedNames] = useState<Set<string>>(new Set());
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [parallelPickerKey, setParallelPickerKey] = useState<string | null>(
     null
   );
@@ -546,6 +548,8 @@ export function DiscoverAiPanel({
         priceInfoEn: c.ticketTipEn,
         notesPt: c.whyItFitsPt,
         notesEn: c.whyItFitsEn,
+        imageUrl: c.imageUrl || "",
+        imageAttribution: c.imageAttribution || "",
         source: "ai_recommended",
       }),
     });
@@ -614,6 +618,8 @@ export function DiscoverAiPanel({
           priceInfoEn: c.ticketTipEn,
           notesPt: c.whyItFitsPt,
           notesEn: c.whyItFitsEn,
+          imageUrl: c.imageUrl || "",
+          imageAttribution: c.imageAttribution || "",
           source: "ai_recommended",
         }),
       });
@@ -1047,27 +1053,35 @@ export function DiscoverAiPanel({
                             const bestDay = days.find(
                               (d) => d.id === c.bestFit.dayId
                             );
-                            const previewMedia = hasViennaEditorialMedia
-                              ? getStopEditorialMedia({
-                                  id: "candidate",
-                                  name: c.name,
-                                  category: c.category,
-                                  address: c.address,
-                                })
-                              : null;
+                            const imageSrc =
+                              c.imageUrl && !failedImages.has(c.imageUrl)
+                                ? c.imageUrl
+                                : null;
 
                             return (
                               <article
                                 key={`${msg.id}-${c.name}-${c.lat}`}
-                                className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55"
+                                className="group overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55"
                               >
-                                {previewMedia && (
-                                  <div className="aspect-[16/9] overflow-hidden">
+                                {imageSrc && (
+                                  <div className="relative aspect-[16/9] overflow-hidden bg-[var(--bg-night)]">
                                     <img
-                                      src={previewMedia.src}
+                                      src={imageSrc}
                                       alt={c.name}
-                                      className="h-full w-full object-cover"
+                                      loading="lazy"
+                                      referrerPolicy="no-referrer"
+                                      onError={() =>
+                                        setFailedImages((prev) =>
+                                          new Set(prev).add(imageSrc)
+                                        )
+                                      }
+                                      className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                                     />
+                                    {c.imageAttribution && (
+                                      <span className="absolute bottom-2 right-2.5 rounded-full bg-black/50 px-2.5 py-0.5 text-[10px] text-white/80 backdrop-blur-md">
+                                        {c.imageAttribution}
+                                      </span>
+                                    )}
                                   </div>
                                 )}
                                 <div className="p-5">

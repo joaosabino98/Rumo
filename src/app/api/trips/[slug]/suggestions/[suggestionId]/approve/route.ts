@@ -93,6 +93,8 @@ export async function POST(
       ? `${suggestion.note} (Suggested by ${suggestion.authorName})`
       : `Suggested by ${suggestion.authorName}`,
     externalUrl: "",
+    imageUrl: suggestion.imageUrl || "",
+    imageAttribution: suggestion.imageAttribution || "",
     source: "group_suggestion",
   });
 

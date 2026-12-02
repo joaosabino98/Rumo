@@ -479,22 +479,35 @@ export function GroupBoard({
             const matchedDay = days.find((d) => d.id === sug.suggestedDayId);
             const chosenApproveDay =
               approveDayMap[sug.id] ?? sug.suggestedDayId ?? days[0]?.id ?? "";
-            const media = getSuggestionMedia(sug.placeName);
+            const media = getSuggestionMedia(
+              sug.placeName,
+              sug.imageUrl,
+              sug.id
+            );
 
             return (
               <article
                 key={sug.id}
-                className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:grid sm:grid-cols-12"
+                className={`overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
+                  media ? "sm:grid sm:grid-cols-12" : ""
+                }`}
               >
-                <div className="aspect-[16/10] sm:col-span-4 sm:aspect-auto">
-                  <img
-                    src={media.src}
-                    alt={sug.placeName}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
+                {media && (
+                  <div className="aspect-[16/10] bg-[var(--bg-night)] sm:col-span-4 sm:aspect-auto">
+                    <img
+                      src={media.src}
+                      alt={sug.placeName}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
 
-                <div className="flex flex-col justify-between p-5 sm:col-span-8 sm:p-6">
+                <div
+                  className={`flex flex-col justify-between p-5 sm:p-6 ${
+                    media ? "sm:col-span-8" : ""
+                  }`}
+                >
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <div>

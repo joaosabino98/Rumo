@@ -137,6 +137,8 @@ export const stops = sqliteTable("stops", {
   notesPt: text("notes_pt").notNull().default(""),
   notesEn: text("notes_en").notNull().default(""),
   externalUrl: text("external_url").notNull().default(""),
+  imageUrl: text("image_url").notNull().default(""),
+  imageAttribution: text("image_attribution").notNull().default(""),
   source: text("source").notNull().default("user"),
 });
 
@@ -181,6 +183,8 @@ export const groupSuggestions = sqliteTable("group_suggestions", {
   authorName: text("author_name").notNull(),
   authorInitials: text("author_initials").notNull(),
   note: text("note").notNull().default(""),
+  imageUrl: text("image_url").notNull().default(""),
+  imageAttribution: text("image_attribution").notNull().default(""),
   status: text("status").notNull().default("open"), // open | approved | archived
   suggestedDayId: text("suggested_day_id").references(() => days.id, {
     onDelete: "set null",
@@ -248,4 +252,18 @@ export const geocodeCache = sqliteTable("geocode_cache", {
   queryKey: text("query_key").primaryKey(),
   resultsJson: text("results_json").notNull(),
   fetchedAt: text("fetched_at").notNull(),
+});
+
+export const placePhotoCache = sqliteTable("place_photo_cache", {
+  cacheKey: text("cache_key").primaryKey(),
+  imageUrl: text("image_url").notNull().default(""),
+  attribution: text("attribution").notNull().default(""),
+  source: text("source").notNull().default("none"), // wikimedia | google_places | none
+  fetchedAt: text("fetched_at").notNull(),
+});
+
+export const apiUsageCounters = sqliteTable("api_usage_counters", {
+  counterKey: text("counter_key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  updatedAt: text("updated_at").notNull(),
 });

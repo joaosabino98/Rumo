@@ -8,6 +8,10 @@ import { hasTripAccess } from "@/lib/auth";
 import { haversineMeters } from "@/lib/geo";
 import { getInitials } from "@/lib/i18n";
 import { searchPhotonPlaces } from "@/lib/photon";
+import {
+  persistPlacePhotoLocally,
+  resolvePlacePhoto,
+} from "@/lib/place-photos";
 import { scoreTextMatch } from "@/lib/search";
 
 const createSuggestionSchema = z.object({
@@ -100,6 +104,16 @@ export async function POST(
     );
   }
 
+  const resolvedPhoto = await resolvePlacePhoto({
+    name: data.placeName.trim(),
+    destinationName: trip.destinationName,
+    lat: lat ?? trip.centerLat,
+    lng: lng ?? trip.centerLng,
+  });
+  const storedImageUrl = resolvedPhoto
+    ? await persistPlacePhotoLocally(resolvedPhoto.imageUrl)
+    : "";
+
   const id = `sug-${crypto.randomUUID().slice(0, 10)}`;
   const now = new Date().toISOString();
   const initials = getInitials(data.authorName);
@@ -114,6 +128,8 @@ export async function POST(
     authorName: data.authorName.trim(),
     authorInitials: initials,
     note: data.note.trim(),
+    imageUrl: storedImageUrl,
+    imageAttribution: resolvedPhoto?.attribution ?? "",
     status: "open",
     suggestedDayId: data.suggestedDayId || null,
     createdAt: now,

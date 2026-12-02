@@ -7,6 +7,10 @@ import { stops, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
 import { searchPhotonPlaces } from "@/lib/photon";
 import {
+  persistPlacePhotoLocally,
+  resolvePlacePhoto,
+} from "@/lib/place-photos";
+import {
   getPrimaryClusterForDay,
   resequenceDayStops,
 } from "@/lib/resequence";
@@ -49,6 +53,8 @@ const singleStopSchema = z.object({
   notesPt: z.string().default(""),
   notesEn: z.string().default(""),
   externalUrl: z.string().default(""),
+  imageUrl: z.string().max(1200).optional(),
+  imageAttribution: z.string().max(240).optional(),
   source: z
     .enum(["user", "ai_recommended", "group_suggestion"])
     .default("user"),
@@ -146,6 +152,24 @@ export async function POST(
       ? data.clusterId
       : await getPrimaryClusterForDay(trip.id, data.dayId ?? null);
 
+  let finalImageUrl = (data.imageUrl || "").trim();
+  let finalAttribution = (data.imageAttribution || "").trim();
+  if (!finalImageUrl) {
+    const resolvedPhoto = await resolvePlacePhoto({
+      name: data.name,
+      destinationName: trip.destinationName,
+      lat: data.lat,
+      lng: data.lng,
+    });
+    if (resolvedPhoto) {
+      finalImageUrl = resolvedPhoto.imageUrl;
+      finalAttribution = resolvedPhoto.attribution;
+    }
+  }
+  if (finalImageUrl) {
+    finalImageUrl = await persistPlacePhotoLocally(finalImageUrl);
+  }
+
   const newStop = {
     id: `stop-${crypto.randomUUID().slice(0, 10)}`,
     tripId: trip.id,
@@ -172,6 +196,8 @@ export async function POST(
     notesPt: data.notesPt,
     notesEn: data.notesEn || data.notesPt,
     externalUrl: data.externalUrl,
+    imageUrl: finalImageUrl,
+    imageAttribution: finalAttribution,
     source: data.source,
   };
 

@@ -1,5 +1,5 @@
-const CACHE_NAME = "rumo-shell-v6";
-const API_CACHE = "rumo-api-v3";
+const CACHE_NAME = "rumo-shell-v7";
+const API_CACHE = "rumo-api-v4";
 
 const SHELL_URLS = [
   "/",
@@ -60,7 +60,14 @@ self.addEventListener("fetch", (event) => {
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)
         .then((response) => {
-          if (response.ok && (url.pathname.startsWith("/_next/") || url.pathname.startsWith("/t/") || url.pathname === "/")) {
+          if (
+            response.ok &&
+            (url.pathname.startsWith("/_next/") ||
+              url.pathname.startsWith("/t/") ||
+              url.pathname.startsWith("/api/media/") ||
+              url.pathname.startsWith("/images/") ||
+              url.pathname === "/")
+          ) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }

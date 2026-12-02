@@ -7,6 +7,7 @@ import { isOrganizerAuthenticated } from "@/lib/auth";
 import { runAiJob } from "@/lib/ai";
 import { searchPhotonPlaces } from "@/lib/photon";
 import { haversineMeters } from "@/lib/geo";
+import { resolvePlacePhoto } from "@/lib/place-photos";
 
 const discoverSchema = z.object({
   prompt: z.string().min(3).max(400),
@@ -259,6 +260,13 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
           ? haversineMeters(resolvedLat, resolvedLng, stay.lat, stay.lng)
           : null;
 
+        const photo = await resolvePlacePhoto({
+          name: c.name,
+          destinationName: trip.destinationName,
+          lat: resolvedLat,
+          lng: resolvedLng,
+        });
+
         return {
           name: c.name,
           address: resolvedAddress,
@@ -274,6 +282,8 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
           whyItFitsEn: c.whyItFitsEn,
           ticketTipPt: c.ticketTipPt,
           ticketTipEn: c.ticketTipEn,
+          imageUrl: photo?.imageUrl ?? "",
+          imageAttribution: photo?.attribution ?? "",
           bestFit: {
             dayId: bestDayId,
             dayIndex: bestDayIndex,
@@ -288,9 +298,17 @@ Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
       })
     );
 
-    const verified = resolvedCandidates.filter(
-      (item): item is NonNullable<typeof item> => item !== null
-    );
+    const seenImages = new Set<string>();
+    const verified = resolvedCandidates
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+      .map((item) => {
+        if (!item.imageUrl) return item;
+        if (seenImages.has(item.imageUrl)) {
+          return { ...item, imageUrl: "", imageAttribution: "" };
+        }
+        seenImages.add(item.imageUrl);
+        return item;
+      });
 
     return NextResponse.json({ jobId, candidates: verified });
   } catch {
