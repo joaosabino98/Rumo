@@ -306,10 +306,10 @@ export function ensureSchema() {
     "CREATE UNIQUE INDEX IF NOT EXISTS trips_invite_code_unique ON trips(invite_code) WHERE invite_code IS NOT NULL"
   );
 
-  // Backfill invite code & organizer on existing Vienna seed if upgrading an existing DB
+  // Backfill or upgrade legacy mixed-case invite code on existing Vienna seed
   sqlite
     .prepare(
-      "UPDATE trips SET invite_code = COALESCE(invite_code, 'mI8d10'), organizer_name = CASE WHEN organizer_name = '' THEN 'João Sabino' ELSE organizer_name END WHERE slug = 'viena-2026'"
+      "UPDATE trips SET invite_code = CASE WHEN invite_code IS NULL OR invite_code = 'mI8d10' THEN 'VN26K8' ELSE invite_code END, organizer_name = CASE WHEN organizer_name = '' THEN 'João Sabino' ELSE organizer_name END WHERE slug = 'viena-2026'"
     )
     .run();
 

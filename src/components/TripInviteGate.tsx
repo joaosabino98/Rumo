@@ -28,7 +28,7 @@ export function TripInviteGate({ slug }: { slug: string }) {
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = code.trim();
+    const cleaned = code.replace(/[\s-]+/g, "").toUpperCase();
     if (!cleaned) return;
     setLoading(true);
     setError("");
@@ -108,12 +108,20 @@ export function TripInviteGate({ slug }: { slug: string }) {
               type="text"
               autoFocus
               autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
               spellCheck={false}
-              maxLength={12}
+              maxLength={10}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) =>
+                setCode(
+                  e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9\s-]/g, "")
+                )
+              }
               placeholder={t.invitePlaceholder}
-              className="w-full rounded-2xl border border-white/20 bg-black/30 px-4 py-3.5 text-base font-semibold tracking-[0.14em] tabular-nums text-white placeholder:font-normal placeholder:tracking-normal placeholder:text-white/40 outline-none transition-colors focus:border-[#E6C27A] focus:bg-black/45"
+              className="w-full rounded-2xl border border-white/20 bg-black/30 px-4 py-3.5 text-base font-semibold uppercase tracking-[0.18em] tabular-nums text-white placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-white/40 outline-none transition-colors focus:border-[#E6C27A] focus:bg-black/45"
             />
 
             {error && (

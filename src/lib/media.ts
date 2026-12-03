@@ -173,24 +173,75 @@ export function getStopEditorialMedia(
   return null;
 }
 
-export function getDayHeroMedia(dayIndex: number | null): EditorialMedia {
-  switch (dayIndex) {
-    case 1:
-      return VIENNA_GALLERY.grabenLights;
-    case 2:
-      return VIENNA_GALLERY.schoenbrunnAdvent;
-    case 3:
-      return VIENNA_GALLERY.rathausIceRink;
-    case 4:
-      return VIENNA_GALLERY.belvedereTwilight;
-    case 5:
-      return VIENNA_GALLERY.railjetWinter;
-    default:
-      return VIENNA_GALLERY.prunksaalLibrary;
+export function getDayHeroMedia(
+  dayIndex: number | null,
+  options?: {
+    tripSlug?: string;
+    dayStops?: Pick<
+      StopRow,
+      "id" | "name" | "address" | "category" | "imageUrl" | "imageAttribution"
+    >[];
+    allStops?: Pick<
+      StopRow,
+      "id" | "name" | "address" | "category" | "imageUrl" | "imageAttribution"
+    >[];
   }
+): EditorialMedia | null {
+  const isViennaSeed = options?.tripSlug === "viena-2026";
+
+  if (!isViennaSeed && options?.dayStops) {
+    for (const stop of options.dayStops) {
+      const m = getStopEditorialMedia(stop);
+      if (m) return m;
+    }
+  }
+
+  if (isViennaSeed) {
+    switch (dayIndex) {
+      case 1:
+        return VIENNA_GALLERY.grabenLights;
+      case 2:
+        return VIENNA_GALLERY.schoenbrunnAdvent;
+      case 3:
+        return VIENNA_GALLERY.rathausIceRink;
+      case 4:
+        return VIENNA_GALLERY.belvedereTwilight;
+      case 5:
+        return VIENNA_GALLERY.railjetWinter;
+      default:
+        return VIENNA_GALLERY.prunksaalLibrary;
+    }
+  }
+
+  if (options?.allStops) {
+    for (const stop of options.allStops) {
+      const m = getStopEditorialMedia(stop);
+      if (m) return m;
+    }
+  }
+
+  return null;
 }
 
-export function getDayChapterPlace(dayIndex: number, locale: Locale): string {
+export function getDayChapterPlace(
+  dayIndex: number,
+  locale: Locale,
+  options?: {
+    tripSlug?: string;
+    clusterNamePt?: string;
+    clusterNameEn?: string;
+  }
+): string {
+  const clusterName =
+    locale === "pt-PT" ? options?.clusterNamePt : options?.clusterNameEn;
+  if (clusterName && clusterName.trim()) {
+    return clusterName.trim();
+  }
+
+  if (options?.tripSlug !== "viena-2026") {
+    return "";
+  }
+
   const labels: Record<number, { pt: string; en: string }> = {
     1: { pt: "Innere Stadt à noite", en: "Innere Stadt by night" },
     2: { pt: "Schönbrunn & Prater", en: "Schönbrunn & Prater" },

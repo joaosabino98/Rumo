@@ -14,13 +14,18 @@ import {
   isOrganizerAuthenticated,
 } from "@/lib/auth";
 import { CLUSTER_COLORS } from "@/lib/i18n";
+import {
+  isSameOriginRequest,
+  safeHttpUrlSchema,
+  shouldUseSecureCookie,
+} from "@/lib/security";
 
 const createTripSchema = z.object({
   titlePt: z.string().min(2).max(120),
   titleEn: z.string().min(2).max(120).optional(),
   destinationName: z.string().min(2).max(120),
-  centerLat: z.number(),
-  centerLng: z.number(),
+  centerLat: z.number().min(-90).max(90),
+  centerLng: z.number().min(-180).max(180),
   countryCode: z.string().min(2).max(4).default("EU"),
   timezone: z.string().default("Europe/Lisbon"),
   travelerCount: z.number().int().min(1).max(50).default(2),
@@ -29,11 +34,11 @@ const createTripSchema = z.object({
   defaultLocale: z.enum(["pt-PT", "en"]).default("pt-PT"),
   organizerName: z.string().min(1).max(80).default(""),
   organizerPin: z.string().min(4).max(8).optional(),
-  stayName: z.string().optional(),
-  stayAddress: z.string().optional(),
-  stayUrl: z.string().optional(),
-  stayLat: z.number().optional(),
-  stayLng: z.number().optional(),
+  stayName: z.string().max(160).optional(),
+  stayAddress: z.string().max(240).optional(),
+  stayUrl: safeHttpUrlSchema.optional(),
+  stayLat: z.number().min(-90).max(90).optional(),
+  stayLng: z.number().min(-180).max(180).optional(),
 });
 
 export async function GET() {
@@ -42,6 +47,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
   await ensureSeeded();
   const isOrg = await isOrganizerAuthenticated();
   if (!isOrg) {
@@ -147,8 +156,7 @@ export async function POST(req: Request) {
   res.cookies.set(TRIP_ACCESS_COOKIE, nextToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure:
-      process.env.NODE_ENV === "production" && req.url.startsWith("https://"),
+    secure: shouldUseSecureCookie(req),
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });

@@ -8,6 +8,7 @@ import {
   getPrimaryClusterForDay,
   resequenceDayStops,
 } from "@/lib/resequence";
+import { isSameOriginRequest, safeHttpUrlSchema } from "@/lib/security";
 
 const updateStopSchema = z.object({
   dayId: z.string().nullable().optional(),
@@ -32,13 +33,17 @@ const updateStopSchema = z.object({
   openingHoursNoteEn: z.string().optional(),
   notesPt: z.string().optional(),
   notesEn: z.string().optional(),
-  externalUrl: z.string().optional(),
+  externalUrl: safeHttpUrlSchema.optional(),
 });
 
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ slug: string; stopId: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
   const { slug, stopId } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });

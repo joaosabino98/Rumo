@@ -101,24 +101,44 @@ export function PassesDrawer({
     }
   }
 
+  const heroImage =
+    slug === "viena-2026"
+      ? {
+          src: VIENNA_GALLERY.railjetWinter.src,
+          alt:
+            locale === "pt-PT"
+              ? VIENNA_GALLERY.railjetWinter.altPt
+              : VIENNA_GALLERY.railjetWinter.altEn,
+        }
+      : (() => {
+          const stopWithPhoto = stops.find((s) => (s.imageUrl || "").trim());
+          return stopWithPhoto
+            ? { src: stopWithPhoto.imageUrl, alt: stopWithPhoto.name }
+            : null;
+        })();
+
   return (
     <div className="rumo-fade-up space-y-12">
-      {/* Visual Railjet & Arrival Header */}
+      {/* Visual Arrival & Passes Header */}
       <section className="grid overflow-hidden rounded-3xl bg-[var(--bg-night)] text-white lg:grid-cols-12">
-        <div className="relative min-h-[240px] lg:col-span-5">
-          <img
-            src={VIENNA_GALLERY.railjetWinter.src}
-            alt={
-              locale === "pt-PT"
-                ? VIENNA_GALLERY.railjetWinter.altPt
-                : VIENNA_GALLERY.railjetWinter.altEn
-            }
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#101826] via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#101826]" />
-        </div>
+        {heroImage ? (
+          <div className="relative min-h-[240px] lg:col-span-5">
+            <img
+              src={heroImage.src}
+              alt={heroImage.alt}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#101826] via-transparent to-transparent lg:bg-gradient-to-r lg:from-transparent lg:to-[#101826]" />
+          </div>
+        ) : (
+          <div className="relative min-h-[120px] bg-[radial-gradient(circle_at_25%_35%,rgba(230,194,122,0.22),transparent_60%),radial-gradient(circle_at_80%_80%,rgba(142,27,46,0.26),transparent_55%)] lg:col-span-4" />
+        )}
 
-        <div className="flex flex-col justify-center p-6 sm:p-8 lg:col-span-7 lg:p-10">
+        <div
+          className={`flex flex-col justify-center p-6 sm:p-8 lg:p-10 ${
+            heroImage ? "lg:col-span-7" : "lg:col-span-8"
+          }`}
+        >
           <p className="text-xs font-medium tabular-nums text-[#E6C27A]">
             {travelerCount} {t.travelers}
           </p>

@@ -122,13 +122,26 @@ function isGoodWikimediaThumbnail(
   return src;
 }
 
-function significantTokens(text: string): string[] {
+function significantTokens(text: string, destinationName = ""): string[] {
+  const destTokens = new Set(
+    destinationName
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((tok) => tok.length >= 3)
+  );
   return text
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .split(/[^a-z0-9]+/)
-    .filter((tok) => tok.length >= 4 && !["museum", "palace", "church", "cafe", "hotel", "vienna", "wien", "viena"].includes(tok));
+    .filter(
+      (tok) =>
+        tok.length >= 4 &&
+        !destTokens.has(tok) &&
+        !["museum", "palace", "church", "cafe", "hotel"].includes(tok)
+    );
 }
 
 async function fetchWikimediaPhoto(params: {
@@ -478,6 +491,7 @@ export async function persistPlacePhotoLocally(
     const timer = setTimeout(() => controller.abort(), 7000);
     const res = await fetch(url, {
       signal: controller.signal,
+      redirect: "error",
       headers: { "User-Agent": "RumoTravelCompanion/1.0" },
     });
     clearTimeout(timer);
@@ -485,6 +499,11 @@ export async function persistPlacePhotoLocally(
     if (!res.ok) return url;
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (!contentType.startsWith("image/")) return url;
+
+    const declaredLength = Number(res.headers.get("content-length") || "0");
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_LOCAL_IMAGE_BYTES) {
+      return url;
+    }
 
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length === 0 || buf.length > MAX_LOCAL_IMAGE_BYTES) return url;

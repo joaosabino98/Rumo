@@ -14,6 +14,11 @@ import {
   getPrimaryClusterForDay,
   resequenceDayStops,
 } from "@/lib/resequence";
+import {
+  isSameOriginRequest,
+  safeHttpUrlSchema,
+  safeImageUrlSchema,
+} from "@/lib/security";
 
 const singleStopSchema = z.object({
   dayId: z.string().nullable().optional(),
@@ -52,8 +57,8 @@ const singleStopSchema = z.object({
   openingHoursNoteEn: z.string().default(""),
   notesPt: z.string().default(""),
   notesEn: z.string().default(""),
-  externalUrl: z.string().default(""),
-  imageUrl: z.string().max(1200).optional(),
+  externalUrl: safeHttpUrlSchema.default(""),
+  imageUrl: safeImageUrlSchema.optional(),
   imageAttribution: z.string().max(240).optional(),
   source: z
     .enum(["user", "ai_recommended", "group_suggestion"])
@@ -69,6 +74,10 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });

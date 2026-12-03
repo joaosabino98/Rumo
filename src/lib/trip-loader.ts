@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import {
   getUnlockedSlugs,
+  hasPrivateTripAccess,
   hasTripAccess,
   isOrganizerAuthenticated,
 } from "@/lib/auth";
@@ -99,6 +100,7 @@ export async function loadTripBySlug(
     suggestionsList,
     weatherRows,
     isOrganizer,
+    hasPrivateAccess,
   ] = await Promise.all([
     db.select().from(stays).where(eq(stays.tripId, trip.id)),
     db.select().from(transportLegs).where(eq(transportLegs.tripId, trip.id)),
@@ -134,6 +136,7 @@ export async function loadTripBySlug(
       .where(eq(weatherCache.tripId, trip.id))
       .orderBy(asc(weatherCache.date)),
     isOrganizerAuthenticated(trip.slug),
+    hasPrivateTripAccess(trip.slug),
   ]);
 
   const suggestionIds = suggestionsList.map((s) => s.id);
@@ -184,10 +187,25 @@ export async function loadTripBySlug(
     ...(isOrganizer ? { inviteCode } : {}),
   };
 
+  // Hide private stay check-in notes & exact flight codes from anonymous public visitors
+  const safeStays = hasPrivateAccess
+    ? tripStays
+    : tripStays.map((s) => ({
+        ...s,
+        address: "",
+        externalUrl: "",
+        checkInNotePt: "",
+        checkInNoteEn: "",
+        luggageStrategyNotePt: "",
+        luggageStrategyNoteEn: "",
+      }));
+
+  const safeLegs = hasPrivateAccess ? tripLegs : [];
+
   return {
     trip: publicTrip,
-    stays: tripStays,
-    transportLegs: tripLegs,
+    stays: safeStays,
+    transportLegs: safeLegs,
     days: tripDays,
     clusters: tripClusters,
     itineraryOptions: tripOptions,

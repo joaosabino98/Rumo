@@ -59,7 +59,7 @@ export async function seedVienna2026() {
     endDate: "2026-12-02",
     defaultLocale: "pt-PT",
     isPublic: false,
-    inviteCode: "mI8d10",
+    inviteCode: "VN26K8",
     organizerName: "João Sabino",
     organizerPinHash: null,
     createdAt: now,

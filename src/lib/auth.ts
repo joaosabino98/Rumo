@@ -4,14 +4,41 @@ import { cookies } from "next/headers";
 export const ORGANIZER_COOKIE = "rumo_org_session";
 export const TRIP_ACCESS_COOKIE = "rumo_trip_access";
 
-const INVITE_ALPHABET =
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+// Unambiguous uppercase A-Z0-9 alphabet (excludes 0, O, 1, I)
+export const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+let ephemeralDevSecret: string | null = null;
 
 function getSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    "rumo-dev-fallback-secret-please-set-in-env-local"
-  );
+  const configured = (process.env.SESSION_SECRET || "").trim();
+  if (configured.length >= 16) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET must be set (at least 16 characters) in production."
+    );
+  }
+  if (!ephemeralDevSecret) {
+    ephemeralDevSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralDevSecret;
+}
+
+export function getAdminPin(): string {
+  return (process.env.ADMIN_PIN || "").trim();
+}
+
+export function normalizeInviteCode(raw: string): string {
+  return raw.replace(/[\s-]+/g, "").toUpperCase();
+}
+
+export function formatInviteCodeDisplay(code: string): string {
+  const clean = normalizeInviteCode(code);
+  if (clean.length === 6) {
+    return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+  }
+  return clean;
 }
 
 export function generateInviteCode(length = 6): string {
@@ -26,8 +53,8 @@ export function verifyInviteCode(
   candidate: string,
   tripInviteCode?: string | null
 ): boolean {
-  const aStr = candidate.trim();
-  const bStr = (tripInviteCode ?? "").trim();
+  const aStr = normalizeInviteCode(candidate);
+  const bStr = normalizeInviteCode(tripInviteCode ?? "");
   if (!aStr || !bStr) return false;
   const a = Buffer.from(aStr, "utf8");
   const b = Buffer.from(bStr, "utf8");
@@ -49,7 +76,7 @@ export function verifyPin(
   const trimmed = candidatePin.trim();
   if (!trimmed) return false;
 
-  const adminPin = (process.env.ADMIN_PIN || "2026").trim();
+  const adminPin = getAdminPin();
   if (adminPin) {
     const a = Buffer.from(trimmed);
     const b = Buffer.from(adminPin);
@@ -161,12 +188,16 @@ export async function getUnlockedSlugs(): Promise<string[]> {
   return parseTripAccessToken(token);
 }
 
+export async function hasPrivateTripAccess(slug: string): Promise<boolean> {
+  if (await isOrganizerAuthenticated(slug)) return true;
+  const unlocked = await getUnlockedSlugs();
+  return unlocked.includes(slug);
+}
+
 export async function hasTripAccess(
   slug: string,
   isPublicTrip = false
 ): Promise<boolean> {
   if (isPublicTrip) return true;
-  if (await isOrganizerAuthenticated(slug)) return true;
-  const unlocked = await getUnlockedSlugs();
-  return unlocked.includes(slug);
+  return hasPrivateTripAccess(slug);
 }

@@ -1,7 +1,23 @@
 import { NextResponse } from "next/server";
 import { searchPhotonPlaces } from "@/lib/photon";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 
 export async function GET(req: Request) {
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`geocode:${ip}`, {
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many search requests" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSeconds) },
+      }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q") || "";
   const latParam = searchParams.get("lat");

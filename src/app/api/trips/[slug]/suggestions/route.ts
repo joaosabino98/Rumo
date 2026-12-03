@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { groupSuggestions, suggestionVotes, trips } from "@/db/schema";
-import { hasTripAccess } from "@/lib/auth";
+import { hasPrivateTripAccess } from "@/lib/auth";
 import { haversineMeters } from "@/lib/geo";
 import { getInitials } from "@/lib/i18n";
 import { searchPhotonPlaces } from "@/lib/photon";
@@ -13,6 +13,11 @@ import {
   resolvePlacePhoto,
 } from "@/lib/place-photos";
 import { scoreTextMatch } from "@/lib/search";
+import {
+  checkRateLimit,
+  getClientIp,
+  isSameOriginRequest,
+} from "@/lib/security";
 
 const createSuggestionSchema = z.object({
   placeName: z.string().min(2).max(160),
@@ -29,12 +34,28 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`suggest:${ip}`, {
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many suggestions. Please wait a moment." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+    );
+  }
+
   const { slug } = await context.params;
   const [trip] = await db.select().from(trips).where(eq(trips.slug, slug)).limit(1);
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
-  if (!(await hasTripAccess(trip.slug, trip.isPublic))) {
+  if (!(await hasPrivateTripAccess(trip.slug))) {
     return NextResponse.json(
       { error: "Invitation code required" },
       { status: 403 }

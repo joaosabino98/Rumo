@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { trips } from "@/db/schema";
 import { generateInviteCode, isOrganizerAuthenticated } from "@/lib/auth";
+import { isSameOriginRequest } from "@/lib/security";
 
 const settingsSchema = z.object({
   regenerateInviteCode: z.boolean().optional(),
@@ -14,6 +15,10 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json(

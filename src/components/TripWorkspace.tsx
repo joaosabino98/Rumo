@@ -969,9 +969,34 @@ export function TripWorkspace({
     }
   }
 
-  function handleShare() {
-    const url = window.location.href;
-    navigator.clipboard?.writeText(url).catch(() => {});
+  async function handleShare() {
+    const tripTitle = pickLocale(locale, data.trip.titlePt, data.trip.titleEn);
+    const inviteCode = data.isOrganizer ? data.trip.inviteCode : undefined;
+    const shareUrl = inviteCode
+      ? `${window.location.origin}/join/${inviteCode}`
+      : window.location.href;
+    const shareText = inviteCode
+      ? locale === "pt-PT"
+        ? `Junta-te à viagem "${tripTitle}" no Rumo (código: ${inviteCode})`
+        : `Join "${tripTitle}" on Rumo (code: ${inviteCode})`
+      : tripTitle;
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: tripTitle,
+          text: shareText,
+          url: shareUrl,
+        });
+        setCopiedLink(true);
+        setTimeout(() => setCopiedLink(false), 1800);
+        return;
+      } catch {
+        // User cancelled or Web Share unavailable; fall back to clipboard
+      }
+    }
+
+    await navigator.clipboard?.writeText(shareUrl).catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);
   }
@@ -1087,7 +1112,6 @@ export function TripWorkspace({
     (s) => s.status === "open"
   ).length;
 
-  const heroMedia = getDayHeroMedia(activeDay?.dayIndex ?? null);
   const activeShortDate = activeDay
     ? formatShortDate(activeDay.date, locale)
     : null;
@@ -1110,6 +1134,16 @@ export function TripWorkspace({
     () =>
       activeDay ? data.stops.filter((s) => s.dayId === activeDay.id) : [],
     [activeDay, data.stops]
+  );
+
+  const heroMedia = useMemo(
+    () =>
+      getDayHeroMedia(activeDay?.dayIndex ?? null, {
+        tripSlug: data.trip.slug,
+        dayStops: activeDayStopsAll,
+        allStops: data.stops,
+      }),
+    [activeDay?.dayIndex, data.trip.slug, activeDayStopsAll, data.stops]
   );
   const activeDayCostA = useMemo(
     () => computeDayOptionCost(activeDayStopsAll, "a"),
@@ -1159,6 +1193,7 @@ export function TripWorkspace({
     const media =
       !inForkColumn &&
       selectedDayId !== "all" &&
+      heroMedia &&
       rawMedia?.src === heroMedia.src
         ? null
         : rawMedia;
@@ -1967,7 +2002,11 @@ export function TripWorkspace({
                   ) : (
                     <KeyRound className="h-3 w-3 text-[var(--accent-brass)]" />
                   )}
-                  <span className="tracking-wider">{data.trip.inviteCode}</span>
+                  <span className="tracking-wider">
+                    {data.trip.inviteCode.length === 6
+                      ? `${data.trip.inviteCode.slice(0, 3)} ${data.trip.inviteCode.slice(3)}`
+                      : data.trip.inviteCode}
+                  </span>
                   <Copy className="h-2.5 w-2.5 text-[var(--ink-muted)]" />
                 </button>
                 <button
@@ -2022,14 +2061,29 @@ export function TripWorkspace({
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex items-center justify-center rounded-full border border-[var(--border-hairline)] bg-white p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-              title={copiedLink ? t.linkCopied : t.shareLink}
-              aria-label={t.shareLink}
+              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-2.5 py-2 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] sm:p-2"
+              title={
+                copiedLink
+                  ? data.isOrganizer && data.trip.inviteCode
+                    ? t.inviteLinkCopied
+                    : t.linkCopied
+                  : data.isOrganizer && data.trip.inviteCode
+                  ? t.shareInvite
+                  : t.shareLink
+              }
+              aria-label={
+                data.isOrganizer && data.trip.inviteCode
+                  ? t.shareInvite
+                  : t.shareLink
+              }
             >
               {copiedLink ? (
                 <Check className="h-3.5 w-3.5 text-[#156F52]" />
               ) : (
                 <Share2 className="h-3.5 w-3.5" />
+              )}
+              {data.isOrganizer && data.trip.inviteCode && (
+                <span className="sm:hidden">{t.shareInvite}</span>
               )}
             </button>
 
@@ -2085,15 +2139,21 @@ export function TripWorkspace({
         <>
           {/* Immersive Chapter Hero */}
           <section className="relative overflow-hidden bg-[var(--bg-night)] text-white">
-            <img
-              key={heroMedia.src}
-              src={heroMedia.src}
-              alt={locale === "pt-PT" ? heroMedia.altPt : heroMedia.altEn}
-              className="rumo-hero-photo absolute inset-0 h-full w-full object-cover"
-              style={{ objectPosition: heroMedia.focalPoint }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0D1420] via-[#0D1420]/58 to-[#0D1420]/25" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0D1420]/75 via-[#0D1420]/25 to-transparent" />
+            {heroMedia ? (
+              <>
+                <img
+                  key={heroMedia.src}
+                  src={heroMedia.src}
+                  alt={locale === "pt-PT" ? heroMedia.altPt : heroMedia.altEn}
+                  className="rumo-hero-photo absolute inset-0 h-full w-full object-cover"
+                  style={{ objectPosition: heroMedia.focalPoint }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0D1420] via-[#0D1420]/58 to-[#0D1420]/25" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0D1420]/75 via-[#0D1420]/25 to-transparent" />
+              </>
+            ) : (
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_75%_22%,rgba(230,194,122,0.18),transparent_52%),radial-gradient(circle_at_15%_85%,rgba(142,27,46,0.26),transparent_55%),linear-gradient(135deg,#0D1420_0%,#182236_100%)]" />
+            )}
 
             <div className="relative z-10 mx-auto max-w-7xl px-5 pb-9 pt-14 sm:px-8 sm:pb-12 sm:pt-20">
               <div className="max-w-3xl">
@@ -2252,7 +2312,14 @@ export function TripWorkspace({
                 const dInfo = formatShortDate(day.date, locale);
                 const w = weatherByDate.get(day.date);
                 const active = selectedDayId === day.id;
-                const placeCue = getDayChapterPlace(day.dayIndex, locale);
+                const dayCluster = data.clusters.find(
+                  (c) => c.dayId === day.id
+                );
+                const placeCue = getDayChapterPlace(day.dayIndex, locale, {
+                  tripSlug: data.trip.slug,
+                  clusterNamePt: dayCluster?.namePt,
+                  clusterNameEn: dayCluster?.nameEn,
+                });
                 const dStops = data.stops.filter((s) => s.dayId === day.id);
                 const hasFork = dayHasFork(dStops);
                 const dayEff = getEffectiveDayOption(day.id, optionPrefs);

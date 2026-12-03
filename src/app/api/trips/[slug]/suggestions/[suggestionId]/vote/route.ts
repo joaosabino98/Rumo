@@ -4,8 +4,9 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { groupSuggestions, suggestionVotes, trips } from "@/db/schema";
-import { hasTripAccess } from "@/lib/auth";
+import { hasPrivateTripAccess } from "@/lib/auth";
 import { getInitials } from "@/lib/i18n";
+import { isSameOriginRequest } from "@/lib/security";
 
 const voteSchema = z.object({
   voterToken: z.string().min(4).max(100),
@@ -16,12 +17,16 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string; suggestionId: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
+
   const { slug, suggestionId } = await context.params;
   const [trip] = await db.select().from(trips).where(eq(trips.slug, slug)).limit(1);
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
-  if (!(await hasTripAccess(trip.slug, trip.isPublic))) {
+  if (!(await hasPrivateTripAccess(trip.slug))) {
     return NextResponse.json(
       { error: "Invitation code required" },
       { status: 403 }

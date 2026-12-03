@@ -10,6 +10,7 @@ import {
   KeyRound,
   MapPin,
   Plus,
+  Share2,
   Users,
   X,
 } from "lucide-react";
@@ -57,17 +58,27 @@ export function HomeExperience({
   const [createError, setCreateError] = useState("");
   const [createdTrip, setCreatedTrip] = useState<{
     slug: string;
+    title: string;
     inviteCode: string;
     copied: boolean;
+    shared: boolean;
   } | null>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("rumo_locale");
+    const activeLocale: Locale =
+      saved === "pt-PT" || saved === "en" ? saved : "pt-PT";
     if (saved === "pt-PT" || saved === "en") {
       setLocale(saved);
     }
     const savedName = window.localStorage.getItem("rumo_traveler_name") || "";
     if (savedName) setOrganizerName(savedName);
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("invalid") === "1") {
+      setInviteError(dictionary[activeLocale].invalidInviteCode);
+      window.history.replaceState({}, "", "/");
+    }
   }, []);
 
   useEffect(() => {
@@ -101,7 +112,7 @@ export function HomeExperience({
 
   async function handleEnterWithCode(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = inviteCode.trim();
+    const cleaned = inviteCode.replace(/[\s-]+/g, "").toUpperCase();
     if (!cleaned) return;
     setUnlocking(true);
     setInviteError("");
@@ -160,6 +171,12 @@ export function HomeExperience({
         }
       }
 
+      if (!resolvedCoords) {
+        setCreateError(dictionary[locale].destinationSelectError);
+        setCreating(false);
+        return;
+      }
+
       const res = await fetch("/api/trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -167,9 +184,9 @@ export function HomeExperience({
           titlePt: tripTitle.trim(),
           titleEn: tripTitle.trim(),
           destinationName: destination.trim(),
-          centerLat: resolvedCoords?.lat ?? 48.2082,
-          centerLng: resolvedCoords?.lng ?? 16.3738,
-          countryCode: resolvedCoords?.countryCode ?? "EU",
+          centerLat: resolvedCoords.lat,
+          centerLng: resolvedCoords.lng,
+          countryCode: resolvedCoords.countryCode,
           travelerCount: Number(travelerCount) || 2,
           startDate,
           endDate,
@@ -198,8 +215,10 @@ export function HomeExperience({
 
       setCreatedTrip({
         slug: json.slug,
+        title: tripTitle.trim(),
         inviteCode: json.inviteCode,
         copied,
+        shared: false,
       });
       router.refresh();
     } finally {
@@ -274,12 +293,20 @@ export function HomeExperience({
               type="text"
               autoFocus
               autoComplete="off"
+              autoCapitalize="characters"
+              autoCorrect="off"
               spellCheck={false}
-              maxLength={12}
+              maxLength={10}
               value={inviteCode}
-              onChange={(e) => setInviteCode(e.target.value)}
+              onChange={(e) =>
+                setInviteCode(
+                  e.target.value
+                    .toUpperCase()
+                    .replace(/[^A-Z0-9\s-]/g, "")
+                )
+              }
               placeholder={t.invitePlaceholder}
-              className="w-full rounded-2xl border border-white/20 bg-black/30 px-4 py-3.5 text-base font-semibold tracking-[0.14em] tabular-nums text-white placeholder:font-normal placeholder:tracking-normal placeholder:text-white/40 outline-none transition-colors focus:border-[#E6C27A] focus:bg-black/45"
+              className="w-full rounded-2xl border border-white/20 bg-black/30 px-4 py-3.5 text-base font-semibold uppercase tracking-[0.18em] tabular-nums text-white placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-white/40 outline-none transition-colors focus:border-[#E6C27A] focus:bg-black/45"
             />
 
             {inviteError && (
@@ -380,10 +407,56 @@ export function HomeExperience({
                   <p className="text-xs font-medium text-[var(--ink-secondary)]">
                     {t.inviteCodeLabel}
                   </p>
-                  <p className="mt-2 font-sans text-3xl font-bold tracking-[0.2em] tabular-nums text-[var(--ink-primary)]">
-                    {createdTrip.inviteCode}
+                  <p className="mt-2 font-sans text-3xl font-bold tracking-[0.22em] tabular-nums text-[var(--ink-primary)]">
+                    {createdTrip.inviteCode.length === 6
+                      ? `${createdTrip.inviteCode.slice(0, 3)} ${createdTrip.inviteCode.slice(3)}`
+                      : createdTrip.inviteCode}
                   </p>
-                  <div className="mt-3 flex justify-center">
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const joinUrl = `${window.location.origin}/join/${createdTrip.inviteCode}`;
+                        const shareText =
+                          locale === "pt-PT"
+                            ? `Junta-te à viagem "${createdTrip.title}" no Rumo (código: ${createdTrip.inviteCode})`
+                            : `Join "${createdTrip.title}" on Rumo (code: ${createdTrip.inviteCode})`;
+                        if (typeof navigator !== "undefined" && navigator.share) {
+                          try {
+                            await navigator.share({
+                              title: createdTrip.title,
+                              text: shareText,
+                              url: joinUrl,
+                            });
+                            setCreatedTrip((prev) =>
+                              prev ? { ...prev, shared: true } : null
+                            );
+                            return;
+                          } catch {
+                            // User cancelled or share failed; fall back to copying link
+                          }
+                        }
+                        await navigator.clipboard
+                          ?.writeText(joinUrl)
+                          .catch(() => {});
+                        setCreatedTrip((prev) =>
+                          prev ? { ...prev, shared: true } : null
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-garnet)] px-4 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+                    >
+                      {createdTrip.shared ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          {t.inviteLinkCopied}
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-3.5 w-3.5" />
+                          {t.shareInvite}
+                        </>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={async () => {

@@ -114,6 +114,42 @@ export function TripOnboardingOverlay({
     onComplete(finalName, choice);
   }
 
+  const photoA = useMemo(() => {
+    if (isVienna) return VIENNA_GALLERY.hofburgWinter;
+    const stop = stops.find(
+      (s) => s.optionKey === "a" && (s.imageUrl || "").trim()
+    );
+    return stop?.imageUrl
+      ? {
+          src: stop.imageUrl,
+          altPt: stop.name,
+          altEn: stop.name,
+          focalPoint: "center 48%",
+        }
+      : null;
+  }, [isVienna, stops]);
+
+  const photoB = useMemo(() => {
+    if (isVienna) return VIENNA_GALLERY.freyungMarket;
+    const stop = stops.find(
+      (s) => s.optionKey === "b" && (s.imageUrl || "").trim()
+    );
+    return stop?.imageUrl
+      ? {
+          src: stop.imageUrl,
+          altPt: stop.name,
+          altEn: stop.name,
+          focalPoint: "center 48%",
+        }
+      : null;
+  }, [isVienna, stops]);
+
+  const backdropSrc = useMemo(() => {
+    if (isVienna) return VIENNA_GALLERY.grabenLights.src;
+    const first = stops.find((s) => (s.imageUrl || "").trim());
+    return first?.imageUrl || null;
+  }, [isVienna, stops]);
+
   const cards = [
     {
       key: "a" as const,
@@ -123,7 +159,7 @@ export function TripOnboardingOverlay({
       accentHex: "#8E1B2E",
       badgeBg: "bg-[#8E1B2E]",
       ringActive: "ring-2 ring-[#E6C27A]",
-      photo: isVienna ? VIENNA_GALLERY.hofburgWinter : null,
+      photo: photoA,
     },
     {
       key: "b" as const,
@@ -133,7 +169,7 @@ export function TripOnboardingOverlay({
       accentHex: "#156F52",
       badgeBg: "bg-[#156F52]",
       ringActive: "ring-2 ring-[#E6C27A]",
-      photo: isVienna ? VIENNA_GALLERY.freyungMarket : null,
+      photo: photoB,
     },
   ];
 
@@ -144,9 +180,9 @@ export function TripOnboardingOverlay({
       aria-modal="true"
     >
       {/* Full-bleed atmospheric background */}
-      {isVienna && (
+      {backdropSrc && (
         <img
-          src={VIENNA_GALLERY.grabenLights.src}
+          src={backdropSrc}
           alt=""
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-22 blur-[2px]"
