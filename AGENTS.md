@@ -37,7 +37,27 @@ Every screen, interaction, and line of copy must uphold four core design princip
 
 ---
 
-## 4. Branch & Environment Workflow
+## 4. Branch, Environment & Version Release Workflow
 
-- **`main` (Production):** Powers the live deployment (`port 3000`, `data/rumo.db`, Cloudflare Tunnel). Keep `main` stable, clean, and production-ready at all times.
-- **`develop` (Ongoing Development):** All new features, schema migrations, and UI experiments happen on `develop` (ideally in an isolated worktree with its own local SQLite database and dev port) and merge into `main` only when verified and ready to ship.
+- **`main` (Production):** Root workspace (`/Users/joasabino/Documents/Dev/rumo`). Powers the live deployment (`port 3000`, `data/rumo.db`, Cloudflare Tunnel). Keep `main` stable, clean, and production-ready at all times—never develop directly on `main`.
+- **`develop` (Ongoing Development):** Isolated worktree at `.worktrees/develop` with its own local SQLite database (`data/rumo.db`) and local dev port (`3001`).
+
+### Release & Approval Flow
+
+1. **Implement in `.worktrees/develop`:** All new features, fixes, schema migrations, and UI changes happen on `develop` inside `.worktrees/develop`.
+2. **Verify in `develop`:** Run `npm run typecheck` and `npm run build` inside `.worktrees/develop`.
+3. **Provide Localhost Command for Testing:** Give the user the command to run `.worktrees/develop` locally (e.g. `cd .worktrees/develop && npm run dev -- -p 3001`) so the user can test on `http://127.0.0.1:3001` and request refinements before release.
+4. **Wait for Explicit Approval:** Do **not** merge into `main`, tag, or deploy until the user has tested and approved the changes.
+5. **Commit, Merge, Tag & Push Release:** Once approved:
+   - Commit all verified changes on `develop`.
+   - Fast-forward merge `develop` into `main` in the root repository.
+   - Create an annotated version tag on `main` (e.g. `git tag -a 0.2 -m "..."`, incrementing `0.1` → `0.2` → `0.3` → `1.0`).
+   - Push `main`, `develop`, and the new release tag to `origin` (`git push origin main develop <tag>`).
+6. **Build & Deploy Production:** Run `npm run build` in the root repository (`main`), restart the production web server on port `3000` (behind `com.rumo.cloudflared`), and verify live HTTP health on `http://127.0.0.1:3000/`.
+
+---
+
+## 5. Engineering Philosophy & Simplicity
+
+- **Prefer Elegant Solutions:** Always strive for simple, clean, and maintainable implementations over heavy or over-engineered ones.
+- **Flag Complexity Spikes Early:** If solving a problem requires a significant increase in complexity (in logic, state management, architecture, or UI), pause and raise the issue before implementing it—and proactively suggest simpler alternatives, whether by rethinking the **UX** or adjusting the underlying **logic**.

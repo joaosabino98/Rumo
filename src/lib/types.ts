@@ -13,6 +13,10 @@ export interface TripRow {
   endDate: string;
   defaultLocale: string;
   isPublic: boolean;
+  isFeatured?: boolean;
+  status?: string;
+  closingNote?: string;
+  coverImageUrl?: string;
   organizerName: string;
   inviteCode?: string | null;
   createdAt: string;
@@ -116,6 +120,7 @@ export interface StopRow {
   externalUrl: string;
   imageUrl?: string;
   imageAttribution?: string;
+  isAnonymized?: boolean;
   source: string;
 }
 
@@ -206,5 +211,6 @@ export interface FullTripPayload {
   suggestions: GroupSuggestionWithVotes[];
   weather: WeatherDayRow[];
   isOrganizer: boolean;
+  hasPrivateAccess?: boolean;
   syncedAt: string;
 }

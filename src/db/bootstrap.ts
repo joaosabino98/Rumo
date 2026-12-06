@@ -20,6 +20,10 @@ export function ensureSchema() {
       end_date TEXT NOT NULL,
       default_locale TEXT NOT NULL DEFAULT 'pt-PT',
       is_public INTEGER NOT NULL DEFAULT 0,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      closing_note TEXT NOT NULL DEFAULT '',
+      cover_image_url TEXT NOT NULL DEFAULT '',
       invite_code TEXT,
       organizer_name TEXT NOT NULL DEFAULT '',
       organizer_pin_hash TEXT,
@@ -299,6 +303,26 @@ export function ensureSchema() {
   if (!tripColumns.some((col) => col.name === "organizer_name")) {
     sqlite.exec(
       "ALTER TABLE trips ADD COLUMN organizer_name TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "is_featured")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN is_featured INTEGER NOT NULL DEFAULT 0"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "status")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN status TEXT NOT NULL DEFAULT 'active'"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "closing_note")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN closing_note TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "cover_image_url")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''"
     );
   }
 

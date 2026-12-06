@@ -4,11 +4,15 @@ import { z } from "zod";
 import { db } from "@/db";
 import { trips } from "@/db/schema";
 import { generateInviteCode, isOrganizerAuthenticated } from "@/lib/auth";
-import { isSameOriginRequest } from "@/lib/security";
+import { isSameOriginRequest, safeImageUrlSchema } from "@/lib/security";
 
 const settingsSchema = z.object({
   regenerateInviteCode: z.boolean().optional(),
   organizerName: z.string().min(1).max(80).optional(),
+  isPublic: z.boolean().optional(),
+  status: z.enum(["active", "archived"]).optional(),
+  closingNote: z.string().max(600).optional(),
+  coverImageUrl: safeImageUrlSchema.optional(),
 });
 
 export async function PATCH(
@@ -42,8 +46,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
+  const data = parsed.data;
   let nextInviteCode = trip.inviteCode;
-  if (parsed.data.regenerateInviteCode) {
+  if (data.regenerateInviteCode) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const candidate = generateInviteCode(6);
       const clash = await db
@@ -59,15 +64,28 @@ export async function PATCH(
   }
 
   const nextOrganizerName =
-    parsed.data.organizerName !== undefined
-      ? parsed.data.organizerName.trim()
+    data.organizerName !== undefined
+      ? data.organizerName.trim()
       : trip.organizerName;
+  const nextIsPublic =
+    data.isPublic !== undefined ? data.isPublic : trip.isPublic;
+  const nextStatus = data.status !== undefined ? data.status : trip.status;
+  const nextClosingNote =
+    data.closingNote !== undefined ? data.closingNote.trim() : trip.closingNote;
+  const nextCoverImageUrl =
+    data.coverImageUrl !== undefined
+      ? data.coverImageUrl.trim()
+      : trip.coverImageUrl;
 
   await db
     .update(trips)
     .set({
       inviteCode: nextInviteCode,
       organizerName: nextOrganizerName,
+      isPublic: nextIsPublic,
+      status: nextStatus,
+      closingNote: nextClosingNote,
+      coverImageUrl: nextCoverImageUrl,
       updatedAt: new Date().toISOString(),
     })
     .where(eq(trips.id, trip.id));
@@ -75,5 +93,9 @@ export async function PATCH(
   return NextResponse.json({
     inviteCode: nextInviteCode,
     organizerName: nextOrganizerName,
+    isPublic: nextIsPublic,
+    status: nextStatus,
+    closingNote: nextClosingNote,
+    coverImageUrl: nextCoverImageUrl,
   });
 }

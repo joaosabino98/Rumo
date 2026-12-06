@@ -316,6 +316,9 @@ const EN_VENUE_TITLES: Record<string, string> = {
   "Saída de Favoritenstraße 182 → Aeroporto de Viena (Terminal 1)":
     "Departure from Favoritenstraße 182 → Vienna Airport (Terminal 1)",
   "4 Beds and More Vienna Apartments": "4 Beds and More Vienna Apartments",
+  "Chegada e check-in no alojamento": "Arrival & check-in",
+  "Check-out e partida": "Check-out & departure",
+  "Deslocação / check-in": "Transfer / check-in",
 };
 
 export function localizeVenueName(name: string, locale: Locale): string {

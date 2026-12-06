@@ -16,18 +16,41 @@ import {
 } from "@/lib/security";
 import { ensureSeeded } from "@/lib/trip-loader";
 
+function getPublicOrigin(req: Request): string {
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const host = forwardedHost || req.headers.get("host")?.trim();
+  if (host) {
+    const forwardedProto = req.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    const proto =
+      forwardedProto === "https" || forwardedProto === "http"
+        ? forwardedProto
+        : req.url.startsWith("https://")
+        ? "https"
+        : "http";
+    return `${proto}://${host}`;
+  }
+  return new URL(req.url).origin;
+}
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  const baseUrl = new URL(req.url);
+  const publicOrigin = getPublicOrigin(req);
   const ip = getClientIp(req);
   const rl = checkRateLimit(`join:${ip}`, {
     limit: 15,
     windowMs: 15 * 60 * 1000,
   });
   if (!rl.allowed) {
-    return NextResponse.redirect(new URL("/?invalid=1", baseUrl));
+    return NextResponse.redirect(new URL("/?invalid=1", publicOrigin));
   }
 
   await ensureSeeded();
@@ -35,7 +58,7 @@ export async function GET(
   const normalized = normalizeInviteCode(decodeURIComponent(code || ""));
 
   if (normalized.length < 4) {
-    return NextResponse.redirect(new URL("/?invalid=1", baseUrl));
+    return NextResponse.redirect(new URL("/?invalid=1", publicOrigin));
   }
 
   const candidates = await db
@@ -51,13 +74,13 @@ export async function GET(
   );
 
   if (!matched) {
-    return NextResponse.redirect(new URL("/?invalid=1", baseUrl));
+    return NextResponse.redirect(new URL("/?invalid=1", publicOrigin));
   }
 
   const currentUnlocked = await getUnlockedSlugs();
   const nextToken = createTripAccessToken([...currentUnlocked, matched.slug]);
 
-  const res = NextResponse.redirect(new URL(`/t/${matched.slug}`, baseUrl));
+  const res = NextResponse.redirect(new URL(`/t/${matched.slug}`, publicOrigin));
   res.cookies.set(TRIP_ACCESS_COOKIE, nextToken, {
     httpOnly: true,
     sameSite: "lax",

@@ -61,6 +61,12 @@ export async function POST(
       { status: 403 }
     );
   }
+  if (trip.status === "archived") {
+    return NextResponse.json(
+      { error: "Trip suggestions are closed" },
+      { status: 403 }
+    );
+  }
 
   const body = await req.json().catch(() => null);
   const parsed = createSuggestionSchema.safeParse(body);

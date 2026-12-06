@@ -21,6 +21,10 @@ export const trips = sqliteTable("trips", {
   endDate: text("end_date").notNull(),
   defaultLocale: text("default_locale").notNull().default("pt-PT"),
   isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
+  isFeatured: integer("is_featured", { mode: "boolean" }).notNull().default(false),
+  status: text("status").notNull().default("active"), // active | archived
+  closingNote: text("closing_note").notNull().default(""),
+  coverImageUrl: text("cover_image_url").notNull().default(""),
   inviteCode: text("invite_code"),
   organizerName: text("organizer_name").notNull().default(""),
   organizerPinHash: text("organizer_pin_hash"),

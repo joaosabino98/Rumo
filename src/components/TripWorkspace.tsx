@@ -6,6 +6,7 @@ import { RumoLogo } from "./RumoLogo";
 import {
   AlertTriangle,
   ArrowRight,
+  BookCheck,
   CalendarDays,
   Check,
   ChevronDown,
@@ -69,6 +70,7 @@ import {
 import {
   buildFullDayRouteUrl,
   buildNavigateUrl,
+  buildPlaceMapUrl,
   describeLegConnection,
   detectDefaultMapProvider,
   preferredTravelMode,
@@ -86,6 +88,7 @@ import { PassesDrawer } from "./PassesDrawer";
 import { GroupBoard } from "./GroupBoard";
 import { DiscoverAiPanel, type PlacePrefill } from "./DiscoverAiPanel";
 import { PinModal } from "./PinModal";
+import { CloseTripModal } from "./CloseTripModal";
 import { AddStopModal } from "./AddStopModal";
 import { TimeCapsule, TimeRangePicker } from "./TimeRangePicker";
 import { TripOnboardingOverlay } from "./TripOnboardingOverlay";
@@ -287,6 +290,8 @@ export function TripWorkspace({
   const [rotatingInvite, setRotatingInvite] = useState(false);
 
   const [showPinModal, setShowPinModal] = useState(false);
+  const [showCloseTripModal, setShowCloseTripModal] = useState(false);
+  const [dismissedCloseBanner, setDismissedCloseBanner] = useState(false);
   const [showAddStop, setShowAddStop] = useState(false);
   const [editingStop, setEditingStop] = useState<StopRow | null>(null);
   const [scheduleOptionalToDayId, setScheduleOptionalToDayId] = useState<
@@ -447,9 +452,17 @@ export function TripWorkspace({
       }
     }
 
-    const onboarded = window.localStorage.getItem(`rumo_onboarded_${slug}`);
-    if (!onboarded || !savedName.trim()) {
-      setOnboardingMode("full");
+    const isPrivateView = initialData.hasPrivateAccess ?? true;
+    if (isPrivateView) {
+      const onboarded = window.localStorage.getItem(`rumo_onboarded_${slug}`);
+      if (!onboarded || !savedName.trim()) {
+        setOnboardingMode("full");
+      }
+    } else {
+      setOnboardingMode(null);
+      if (!urlOpt && !rawSavedPrefs && !legacyOpt) {
+        setOptionPrefs({ defaultOption: "compare", dayOverrides: {} });
+      }
     }
 
     saveTripOffline(initialData);
@@ -1024,20 +1037,27 @@ export function TripWorkspace({
     return filterStopsForPrefs(data.stops, optionPrefs, selectedDayId);
   }, [data.stops, optionPrefs, selectedDayId, hasParallelOptions]);
 
+  const mapVisibleStops = useMemo(
+    () => visibleStops.filter((s) => !s.isAnonymized),
+    [visibleStops]
+  );
+
   const navStopsForRoute = useMemo(() => {
-    if (!hasParallelOptions) return visibleStops;
+    if (!hasParallelOptions) return mapVisibleStops;
     if (selectedDayId !== "all") {
-      const dayAll = data.stops.filter((s) => s.dayId === selectedDayId);
+      const dayAll = data.stops.filter(
+        (s) => s.dayId === selectedDayId && !s.isAnonymized
+      );
       const eff = getEffectiveDayOption(selectedDayId, optionPrefs);
       return filterStopsForOption(dayAll, eff === "compare" ? "a" : eff);
     }
     return data.stops.filter((s) => {
-      if (!s.dayId) return false;
+      if (!s.dayId || s.isAnonymized) return false;
       const eff = getEffectiveDayOption(s.dayId, optionPrefs);
       const target = eff === "compare" ? "a" : eff;
       return !s.optionKey || s.optionKey === target;
     });
-  }, [data.stops, visibleStops, selectedDayId, optionPrefs, hasParallelOptions]);
+  }, [data.stops, mapVisibleStops, selectedDayId, optionPrefs, hasParallelOptions]);
 
   const dayCentroids = useMemo(() => {
     return data.days.flatMap((day) => {
@@ -1111,6 +1131,15 @@ export function TripWorkspace({
   const openSuggestionsCount = data.suggestions.filter(
     (s) => s.status === "open"
   ).length;
+  const hasPrivateAccess = data.hasPrivateAccess ?? true;
+  const isPublicGuideView = !hasPrivateAccess;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const showPostTripBanner =
+    data.isOrganizer &&
+    data.trip.endDate < todayIso &&
+    data.trip.status !== "archived" &&
+    !dismissedCloseBanner;
+  const closingNote = (data.trip.closingNote || "").trim();
 
   const activeShortDate = activeDay
     ? formatShortDate(activeDay.date, locale)
@@ -1213,16 +1242,15 @@ export function TripWorkspace({
         isWeatherSensitiveCode(stopWeather.weatherCode));
     const isSelected = selectedStopId === stop.id;
     const isHighlighted = highlightedStopId === stop.id;
-    const legMode = prevPoint
-      ? preferredTravelMode(prevPoint.lat, prevPoint.lng, stop.lat, stop.lng)
-      : "transit";
-    const navUrl = buildNavigateUrl(
-      mapProvider,
-      stop.lat,
-      stop.lng,
-      legMode,
-      prevPoint
-    );
+    const navUrl = stop.isAnonymized
+      ? null
+      : buildPlaceMapUrl(mapProvider, {
+          name: stop.name,
+          address: stop.address,
+          lat: stop.lat,
+          lng: stop.lng,
+          destinationName: data.trip.destinationName,
+        });
 
     const bookingLabel =
       stop.bookingStatus === "required_online"
@@ -1694,37 +1722,41 @@ export function TripWorkspace({
               </p>
             )}
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3.5">
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-                <span>{stop.address}</span>
-              </span>
+            {!stop.isAnonymized && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3.5">
+                <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+                  <span>{stop.address}</span>
+                </span>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {stop.externalUrl && (
-                  <a
-                    href={stop.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
-                  </a>
-                )}
-                <a
-                  href={navUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  {t.navigateHere}
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  {stop.externalUrl && (
+                    <a
+                      href={stop.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
+                    </a>
+                  )}
+                  {navUrl && (
+                    <a
+                      href={navUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      {t.navigateHere}
+                    </a>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </article>
       );
@@ -1885,37 +1917,41 @@ export function TripWorkspace({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
-          <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
-            <span>{stop.address}</span>
-          </span>
+        {!stop.isAnonymized && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-3.5">
+            <span className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-secondary)]">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
+              <span>{stop.address}</span>
+            </span>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {stop.externalUrl && (
-              <a
-                href={stop.externalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-garnet)] hover:underline"
-              >
-                <ExternalLink className="h-3 w-3" />
-                {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
-              </a>
-            )}
-            <a
-              href={navUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"
-            >
-              <ExternalLink className="h-3 w-3" />
-              {t.navigateHere}
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {stop.externalUrl && (
+                <a
+                  href={stop.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--accent-garnet)] transition-colors hover:border-[var(--accent-garnet)] hover:bg-white"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  {stop.category === "stay" ? t.stayWebsite : t.placeWebsite}
+                </a>
+              )}
+              {navUrl && (
+                <a
+                  href={navUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--ink-primary)] hover:bg-white"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  {t.navigateHere}
+                </a>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </article>
     );
   }
@@ -1945,11 +1981,15 @@ export function TripWorkspace({
             {(
               [
                 { id: "itinerary", label: t.itinerary },
-                {
-                  id: "group",
-                  label: t.groupBoard,
-                  badge: openSuggestionsCount,
-                },
+                ...(isPublicGuideView
+                  ? []
+                  : [
+                      {
+                        id: "group" as const,
+                        label: t.groupBoard,
+                        badge: openSuggestionsCount,
+                      },
+                    ]),
                 {
                   id: "passes",
                   label:
@@ -2061,7 +2101,7 @@ export function TripWorkspace({
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-2.5 py-2 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] sm:p-2"
+              className="inline-flex items-center justify-center rounded-full border border-[var(--border-hairline)] bg-white p-2 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               title={
                 copiedLink
                   ? data.isOrganizer && data.trip.inviteCode
@@ -2081,9 +2121,6 @@ export function TripWorkspace({
                 <Check className="h-3.5 w-3.5 text-[#156F52]" />
               ) : (
                 <Share2 className="h-3.5 w-3.5" />
-              )}
-              {data.isOrganizer && data.trip.inviteCode && (
-                <span className="sm:hidden">{t.shareInvite}</span>
               )}
             </button>
 
@@ -2110,16 +2147,41 @@ export function TripWorkspace({
               )}
             </button>
 
+            {isPublicGuideView && (
+              <span className="hidden items-center rounded-full border border-[#156F52]/25 bg-[#156F52]/10 px-2.5 py-1 text-[11px] font-semibold text-[#156F52] md:inline-flex">
+                {t.publicGuideBadge}
+              </span>
+            )}
+
             {data.isOrganizer ? (
-              <button
-                type="button"
-                onClick={handleLogoutOrganizer}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
-                title={t.lockOrganizer}
-              >
-                <LockOpen className="h-3.5 w-3.5 text-[#E6C27A]" />
-                <span className="hidden md:inline">{t.organizerMode}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowCloseTripModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+                  title={
+                    data.trip.status === "archived"
+                      ? t.manageGuideAction
+                      : t.closeTripAction
+                  }
+                >
+                  <BookCheck className="h-3.5 w-3.5 text-[var(--accent-garnet)]" />
+                  <span className="hidden xl:inline">
+                    {data.trip.status === "archived"
+                      ? t.manageGuideAction
+                      : t.closeTripAction}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogoutOrganizer}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--ink-primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
+                  title={t.lockOrganizer}
+                >
+                  <LockOpen className="h-3.5 w-3.5 text-[#E6C27A]" />
+                  <span className="hidden md:inline">{t.organizerMode}</span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -2137,6 +2199,55 @@ export function TripWorkspace({
 
       {activeTab === "itinerary" ? (
         <>
+          {/* Discreet Post-Trip Organizer Banner */}
+          {showPostTripBanner && (
+            <div className="rumo-no-print border-b border-[var(--border-hairline)] bg-[var(--bg-stone)]">
+              <div className="mx-auto max-w-7xl px-5 py-3.5 sm:px-8">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start justify-between gap-3 sm:justify-start">
+                    <div className="flex items-start gap-2.5">
+                      <BookCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-garnet)]" />
+                      <div>
+                        <p className="text-xs font-semibold text-[var(--ink-primary)] sm:text-sm">
+                          {t.closeTripBannerTitle}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                          {t.closeTripBannerBody}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedCloseBanner(true)}
+                      className="shrink-0 rounded-full p-1 text-[var(--ink-secondary)] hover:bg-white/70 sm:hidden"
+                      aria-label={t.close}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 pl-6.5 sm:shrink-0 sm:pl-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowCloseTripModal(true)}
+                      className="rounded-full bg-[var(--ink-primary)] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#243044]"
+                    >
+                      {t.closeTripAction}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedCloseBanner(true)}
+                      className="hidden shrink-0 rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-white/70 sm:inline-flex"
+                      aria-label={t.close}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Immersive Chapter Hero */}
           <section className="relative overflow-hidden bg-[var(--bg-night)] text-white">
             {heroMedia ? (
@@ -2212,9 +2323,11 @@ export function TripWorkspace({
                         activeDay.summaryPt,
                         activeDay.summaryEn
                       )
+                    : closingNote
+                    ? closingNote
                     : locale === "pt-PT"
-                    ? "Cinco capítulos entre momentos em grupo e dois ritmos à escolha."
-                    : "Five chapters combining shared highlights with two route styles."}
+                    ? `${data.days.length} dias em ${data.trip.destinationName}.`
+                    : `${data.days.length} days in ${data.trip.destinationName}.`}
                 </p>
 
                 {/* Primary Day Actions */}
@@ -3421,7 +3534,7 @@ export function TripWorkspace({
                     centerLng={data.trip.centerLng}
                     stay={stay}
                     days={data.days}
-                    visibleStops={visibleStops}
+                    visibleStops={mapVisibleStops}
                     selectedDayId={selectedDayId}
                     activeOption={activeDayEffectiveOpt}
                     optionPrefs={optionPrefs}
@@ -3453,6 +3566,7 @@ export function TripWorkspace({
               onClearPrefill={() => setSuggestionPrefill(null)}
               onJumpToStop={handleJumpToStop}
               isOrganizer={data.isOrganizer}
+              isClosed={data.trip.status === "archived"}
               locale={locale}
               t={t}
               onRefresh={refreshTrip}
@@ -3548,7 +3662,7 @@ export function TripWorkspace({
             centerLng={data.trip.centerLng}
             stay={stay}
             days={data.days}
-            visibleStops={visibleStops}
+            visibleStops={mapVisibleStops}
             selectedDayId={selectedDayId}
             activeOption={activeDayEffectiveOpt}
             optionPrefs={optionPrefs}
@@ -3640,6 +3754,17 @@ export function TripWorkspace({
       )}
 
       {/* Modals */}
+      {showCloseTripModal && data.isOrganizer && (
+        <CloseTripModal
+          trip={data.trip}
+          stops={data.stops}
+          locale={locale}
+          t={t}
+          onClose={() => setShowCloseTripModal(false)}
+          onSaved={refreshTrip}
+        />
+      )}
+
       {showPinModal && (
         <PinModal
           slug={data.trip.slug}

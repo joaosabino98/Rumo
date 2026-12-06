@@ -33,6 +33,7 @@ interface GroupBoardProps {
   onClearPrefill?: () => void;
   onJumpToStop?: (stop: StopRow) => void;
   isOrganizer: boolean;
+  isClosed?: boolean;
   locale: Locale;
   t: Dict;
   onRefresh: () => Promise<void>;
@@ -66,6 +67,7 @@ export function GroupBoard({
   onClearPrefill,
   onJumpToStop,
   isOrganizer,
+  isClosed = false,
   locale,
   t,
   onRefresh,
@@ -253,8 +255,14 @@ export function GroupBoard({
           </p>
         </div>
 
-        {/* Traveler identity card */}
-        <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 p-5">
+        {isClosed ? (
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/70 p-5 text-sm leading-relaxed text-[var(--ink-secondary)]">
+            {t.suggestionsClosedNotice}
+          </div>
+        ) : (
+          <>
+            {/* Traveler identity card */}
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-stone)]/60 p-5">
           {!travelerName || editingName ? (
             <form onSubmit={saveName} className="space-y-3">
               <label className="block text-xs font-semibold text-[var(--ink-primary)]">
@@ -461,6 +469,8 @@ export function GroupBoard({
             </div>
           </div>
         </form>
+          </>
+        )}
       </div>
 
       {/* Right Column: Postcard Suggestion Feed */}
@@ -534,8 +544,9 @@ export function GroupBoard({
                       {/* Clean typographic upvote counter */}
                       <button
                         type="button"
-                        onClick={() => handleVote(sug.id)}
-                        className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold tabular-nums transition-colors ${
+                        disabled={isClosed}
+                        onClick={() => !isClosed && handleVote(sug.id)}
+                        className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold tabular-nums transition-colors disabled:cursor-default disabled:opacity-65 ${
                           hasVoted
                             ? "border-[var(--accent-garnet)] bg-[var(--accent-garnet)] text-white"
                             : "border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"

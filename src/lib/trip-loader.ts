@@ -56,24 +56,136 @@ export async function checkTripGate(
   return allowed ? "allowed" : "locked";
 }
 
-export async function listAccessibleTrips(): Promise<TripRow[]> {
+async function resolveCoverImageForTrip(
+  tripId: string,
+  slug: string,
+  explicitCover: string
+): Promise<string> {
+  if (explicitCover.trim()) return explicitCover.trim();
+  if (slug === "viena-2026") return "/images/vienna/vienna-graben-lights.jpg";
+  const tripStops = await db
+    .select({ imageUrl: stops.imageUrl })
+    .from(stops)
+    .where(eq(stops.tripId, tripId))
+    .orderBy(asc(stops.sortOrder));
+  const withPhoto = tripStops.find((s) => (s.imageUrl || "").trim());
+  return withPhoto?.imageUrl?.trim() || "";
+}
+
+function sortMyTrips(list: TripRow[]): TripRow[] {
+  const today = new Date().toISOString().slice(0, 10);
+  const rank = (t: TripRow) => {
+    if (t.status === "archived") return 3;
+    if (t.startDate <= today && t.endDate >= today) return 0; // ongoing
+    if (t.startDate > today) return 1; // upcoming
+    return 2; // ended recently
+  };
+  return [...list].sort((a, b) => {
+    const rDiff = rank(a) - rank(b);
+    if (rDiff !== 0) return rDiff;
+    return b.startDate.localeCompare(a.startDate);
+  });
+}
+
+export async function listHomeTrips(): Promise<{
+  myTrips: TripRow[];
+  featuredTrips: TripRow[];
+}> {
   const all = await listTrips();
   const unlocked = new Set(await getUnlockedSlugs());
-  const result: TripRow[] = [];
+  const myTrips: TripRow[] = [];
+  const featuredTrips: TripRow[] = [];
 
   for (const t of all) {
     const isOrg = await isOrganizerAuthenticated(t.slug);
-    if (t.isPublic || isOrg || unlocked.has(t.slug)) {
-      const { organizerPinHash: _h, inviteCode, ...rest } = t;
-      void _h;
-      result.push({
-        ...rest,
-        ...(isOrg ? { inviteCode } : {}),
-      });
+    const hasPersonal = isOrg || unlocked.has(t.slug);
+    const { organizerPinHash: _h, inviteCode, ...rest } = t;
+    void _h;
+
+    if (hasPersonal || (t.isPublic && t.isFeatured)) {
+      const coverImageUrl = await resolveCoverImageForTrip(
+        t.id,
+        t.slug,
+        t.coverImageUrl
+      );
+      if (hasPersonal) {
+        myTrips.push({
+          ...rest,
+          coverImageUrl,
+          ...(isOrg ? { inviteCode } : {}),
+        });
+      }
+      if (t.isPublic && t.isFeatured) {
+        featuredTrips.push({
+          ...rest,
+          organizerName: "",
+          coverImageUrl,
+        });
+      }
     }
   }
 
-  return result;
+  return {
+    myTrips: sortMyTrips(myTrips),
+    featuredTrips,
+  };
+}
+
+export async function listAccessibleTrips(): Promise<TripRow[]> {
+  const { myTrips, featuredTrips } = await listHomeTrips();
+  const seen = new Set(myTrips.map((t) => t.id));
+  return [...myTrips, ...featuredTrips.filter((t) => !seen.has(t.id))];
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildStayPatterns(tripStays: { name: string; address: string }[]): RegExp[] {
+  const candidates = new Set<string>();
+  for (const s of tripStays) {
+    const name = s.name.trim();
+    if (name.length >= 4) candidates.add(name);
+    const addr = s.address.trim();
+    if (addr.length >= 6) {
+      candidates.add(addr);
+      const streetPart = addr.split(",")[0]?.trim();
+      if (streetPart && streetPart.length >= 5) {
+        candidates.add(streetPart);
+      }
+    }
+  }
+  return Array.from(candidates)
+    .sort((a, b) => b.length - a.length)
+    .map((term) => new RegExp(escapeRegex(term), "gi"));
+}
+
+function buildFlightCodePatterns(tripLegs: { code: string }[]): RegExp[] {
+  const codes = new Set<string>();
+  for (const leg of tripLegs) {
+    const code = leg.code.trim();
+    if (code.length >= 3) codes.add(code);
+  }
+  return Array.from(codes).map(
+    (code) => new RegExp(`\\b${escapeRegex(code)}\\b`, "gi")
+  );
+}
+
+function anonymizeText(
+  text: string,
+  patterns: RegExp[],
+  replacement: string,
+  flightPatterns: RegExp[] = []
+): string {
+  if (!text) return text;
+  let out = text;
+  for (const re of patterns) {
+    out = out.replace(re, replacement);
+  }
+  for (const re of flightPatterns) {
+    out = out.replace(re, "").replace(/\s{2,}/g, " ").trim();
+  }
+  return out;
 }
 
 export async function loadTripBySlug(
@@ -184,37 +296,97 @@ export async function loadTripBySlug(
   void _hidden;
   const publicTrip: TripRow = {
     ...restTrip,
+    organizerName: hasPrivateAccess ? restTrip.organizerName : "",
     ...(isOrganizer ? { inviteCode } : {}),
   };
 
-  // Hide private stay check-in notes & exact flight codes from anonymous public visitors
-  const safeStays = hasPrivateAccess
-    ? tripStays
-    : tripStays.map((s) => ({
-        ...s,
-        address: "",
-        externalUrl: "",
-        checkInNotePt: "",
-        checkInNoteEn: "",
-        luggageStrategyNotePt: "",
-        luggageStrategyNoteEn: "",
+  // Omit exact accommodation (name, address, coordinates), flight codes, hidden stops & group suggestions for anonymous public visitors
+  const safeStays = hasPrivateAccess ? tripStays : [];
+  const safeLegs = hasPrivateAccess ? tripLegs : [];
+  const stayPatterns = hasPrivateAccess ? [] : buildStayPatterns(tripStays);
+  const flightPatterns = hasPrivateAccess ? [] : buildFlightCodePatterns(tripLegs);
+
+  const safeDays = hasPrivateAccess
+    ? tripDays
+    : tripDays.map((d) => ({
+        ...d,
+        titlePt: anonymizeText(d.titlePt, stayPatterns, "alojamento", flightPatterns),
+        titleEn: anonymizeText(d.titleEn, stayPatterns, "accommodation", flightPatterns),
+        summaryPt: anonymizeText(d.summaryPt, stayPatterns, "alojamento", flightPatterns),
+        summaryEn: anonymizeText(d.summaryEn, stayPatterns, "accommodation", flightPatterns),
       }));
 
-  const safeLegs = hasPrivateAccess ? tripLegs : [];
+  const safeClusters = hasPrivateAccess
+    ? tripClusters
+    : tripClusters.map((c) => ({
+        ...c,
+        transitHintPt: anonymizeText(c.transitHintPt, stayPatterns, "alojamento", flightPatterns),
+        transitHintEn: anonymizeText(c.transitHintEn, stayPatterns, "accommodation", flightPatterns),
+      }));
+
+  const dayIndexById = new Map(tripDays.map((d) => [d.id, d.dayIndex]));
+  const lastDayIndex =
+    tripDays.length > 0 ? tripDays[tripDays.length - 1].dayIndex : 1;
+
+  const safeStops = hasPrivateAccess
+    ? tripStops
+    : tripStops.map((s) => {
+          if (s.category === "transit" || s.category === "stay") {
+            const dIdx = s.dayId ? dayIndexById.get(s.dayId) : undefined;
+            const milestoneName =
+              dIdx === 1
+                ? "Chegada e check-in no alojamento"
+                : dIdx === lastDayIndex
+                ? "Check-out e partida"
+                : "Deslocação / check-in";
+            return {
+              ...s,
+              name: milestoneName,
+              address: "",
+              lat: trip.centerLat,
+              lng: trip.centerLng,
+              notesPt: "",
+              notesEn: "",
+              openingHoursNotePt: "",
+              openingHoursNoteEn: "",
+              externalUrl: "",
+              isAnonymized: true,
+            };
+          }
+          return {
+            ...s,
+            name: anonymizeText(s.name, stayPatterns, "alojamento", flightPatterns),
+            notesPt: anonymizeText(s.notesPt, stayPatterns, "alojamento", flightPatterns),
+            notesEn: anonymizeText(s.notesEn, stayPatterns, "accommodation", flightPatterns),
+          };
+        });
+
+  const safeAlerts = hasPrivateAccess
+    ? alertsList
+    : alertsList.map((a) => ({
+        ...a,
+        titlePt: anonymizeText(a.titlePt, stayPatterns, "alojamento", flightPatterns),
+        titleEn: anonymizeText(a.titleEn, stayPatterns, "accommodation", flightPatterns),
+        bodyPt: anonymizeText(a.bodyPt, stayPatterns, "alojamento", flightPatterns),
+        bodyEn: anonymizeText(a.bodyEn, stayPatterns, "accommodation", flightPatterns),
+      }));
+
+  const safeSuggestions = hasPrivateAccess ? suggestionsWithVotes : [];
 
   return {
     trip: publicTrip,
     stays: safeStays,
     transportLegs: safeLegs,
-    days: tripDays,
-    clusters: tripClusters,
+    days: safeDays,
+    clusters: safeClusters,
     itineraryOptions: tripOptions,
-    stops: tripStops,
+    stops: safeStops,
     passes: tripPasses,
-    alerts: alertsList,
-    suggestions: suggestionsWithVotes,
+    alerts: safeAlerts,
+    suggestions: safeSuggestions,
     weather,
     isOrganizer,
+    hasPrivateAccess,
     syncedAt: new Date().toISOString(),
   };
 }

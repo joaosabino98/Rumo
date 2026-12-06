@@ -13,7 +13,7 @@ import {
   type OptionFilter,
   type TripOptionPrefs,
 } from "@/lib/costs";
-import { buildNavigateUrl, type MapProvider } from "@/lib/maps";
+import { buildPlaceMapUrl, type MapProvider } from "@/lib/maps";
 import type { Dict, Locale } from "@/lib/i18n";
 import { getStopEditorialMedia } from "@/lib/media";
 
@@ -491,12 +491,12 @@ export function TripMap({
                   </a>
                 )}
                 <a
-                  href={buildNavigateUrl(
-                    mapProvider,
-                    focusedStop.lat,
-                    focusedStop.lng,
-                    "transit"
-                  )}
+                  href={buildPlaceMapUrl(mapProvider, {
+                    name: focusedStop.name,
+                    address: focusedStop.address,
+                    lat: focusedStop.lat,
+                    lng: focusedStop.lng,
+                  })}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent-garnet)]"

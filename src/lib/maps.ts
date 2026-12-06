@@ -24,6 +24,37 @@ export function preferredTravelMode(
   return estWalkMeters < 1000 ? "walking" : "transit";
 }
 
+export function buildPlaceMapUrl(
+  provider: MapProvider,
+  place: {
+    name: string;
+    address?: string;
+    lat: number;
+    lng: number;
+    destinationName?: string;
+  }
+): string {
+  const cleanName =
+    place.name
+      .split(/\s*\(/)[0]
+      ?.split(":")[0]
+      ?.trim() || place.name.trim();
+
+  if (provider === "apple") {
+    const query = cleanName || place.address?.trim() || `${place.lat},${place.lng}`;
+    return `https://maps.apple.com/?q=${encodeURIComponent(query)}&sll=${place.lat},${place.lng}&z=16`;
+  }
+
+  const parts = [cleanName];
+  if (place.address?.trim()) {
+    parts.push(place.address.trim());
+  } else if (place.destinationName?.trim()) {
+    parts.push(place.destinationName.trim());
+  }
+  const query = parts.filter(Boolean).join(", ") || `${place.lat},${place.lng}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
 export function buildNavigateUrl(
   provider: MapProvider,
   lat: number,
