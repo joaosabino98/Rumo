@@ -1167,12 +1167,26 @@ export function TripWorkspace({
 
   const heroMedia = useMemo(
     () =>
-      getDayHeroMedia(activeDay?.dayIndex ?? null, {
-        tripSlug: data.trip.slug,
+      getDayHeroMedia({
+        dayCoverImageUrl: activeDay?.coverImageUrl,
+        dayTitlePt: activeDay?.titlePt,
+        dayTitleEn: activeDay?.titleEn,
+        tripCoverImageUrl: data.trip.coverImageUrl,
+        tripTitlePt: data.trip.titlePt,
+        tripTitleEn: data.trip.titleEn,
         dayStops: activeDayStopsAll,
         allStops: data.stops,
       }),
-    [activeDay?.dayIndex, data.trip.slug, activeDayStopsAll, data.stops]
+    [
+      activeDay?.coverImageUrl,
+      activeDay?.titlePt,
+      activeDay?.titleEn,
+      data.trip.coverImageUrl,
+      data.trip.titlePt,
+      data.trip.titleEn,
+      activeDayStopsAll,
+      data.stops,
+    ]
   );
   const activeDayCostA = useMemo(
     () => computeDayOptionCost(activeDayStopsAll, "a"),
@@ -2428,8 +2442,7 @@ export function TripWorkspace({
                 const dayCluster = data.clusters.find(
                   (c) => c.dayId === day.id
                 );
-                const placeCue = getDayChapterPlace(day.dayIndex, locale, {
-                  tripSlug: data.trip.slug,
+                const placeCue = getDayChapterPlace(locale, {
                   clusterNamePt: dayCluster?.namePt,
                   clusterNameEn: dayCluster?.nameEn,
                 });
@@ -2952,12 +2965,15 @@ export function TripWorkspace({
                                 (!seg.regroupAfterFork || dayEff !== "compare") &&
                                 originPoint
                                   ? describeLegConnection({
-                                      fromId: originPoint.id,
                                       fromLat: originPoint.lat,
                                       fromLng: originPoint.lng,
-                                      toId: stop.id,
                                       toLat: stop.lat,
                                       toLng: stop.lng,
+                                      transitHint: pickLocale(
+                                        locale,
+                                        stop.transitHintPt || "",
+                                        stop.transitHintEn || ""
+                                      ),
                                       locale,
                                       provider: mapProvider,
                                     })
@@ -3308,12 +3324,15 @@ export function TripWorkspace({
 
                                   const legInfo = originPoint
                                     ? describeLegConnection({
-                                        fromId: originPoint.id,
                                         fromLat: originPoint.lat,
                                         fromLng: originPoint.lng,
-                                        toId: stop.id,
                                         toLat: stop.lat,
                                         toLng: stop.lng,
+                                        transitHint: pickLocale(
+                                          locale,
+                                          stop.transitHintPt || "",
+                                          stop.transitHintEn || ""
+                                        ),
                                         locale,
                                         provider: mapProvider,
                                       })
@@ -3589,6 +3608,7 @@ export function TripWorkspace({
             <DiscoverAiPanel
               slug={data.trip.slug}
               destinationName={data.trip.destinationName}
+              tripCoverImageUrl={data.trip.coverImageUrl}
               centerLat={data.trip.centerLat}
               centerLng={data.trip.centerLng}
               days={data.days}
@@ -3736,6 +3756,7 @@ export function TripWorkspace({
         <TripOnboardingOverlay
           destinationName={data.trip.destinationName}
           tripTitle={pickLocale(locale, data.trip.titlePt, data.trip.titleEn)}
+          tripCoverImageUrl={data.trip.coverImageUrl}
           itineraryOptions={itineraryOptions}
           stops={data.stops}
           hasParallelOptions={hasParallelOptions}
@@ -3757,6 +3778,7 @@ export function TripWorkspace({
       {showCloseTripModal && data.isOrganizer && (
         <CloseTripModal
           trip={data.trip}
+          days={data.days}
           stops={data.stops}
           locale={locale}
           t={t}

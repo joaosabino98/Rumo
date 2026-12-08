@@ -1,7 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
-import { seedVienna2026 } from "@/db/seed";
+import { backfillSampleTripAssets, seedSampleTrip } from "@/db/seed";
 import {
   trips,
   stays,
@@ -28,7 +28,9 @@ export async function ensureSeeded() {
   ensureSchema();
   const existing = await db.select({ id: trips.id }).from(trips).limit(1);
   if (existing.length === 0) {
-    await seedVienna2026();
+    await seedSampleTrip();
+  } else {
+    backfillSampleTripAssets();
   }
 }
 
@@ -58,11 +60,18 @@ export async function checkTripGate(
 
 async function resolveCoverImageForTrip(
   tripId: string,
-  slug: string,
   explicitCover: string
 ): Promise<string> {
   if (explicitCover.trim()) return explicitCover.trim();
-  if (slug === "viena-2026") return "/images/vienna/vienna-graben-lights.jpg";
+  const tripDays = await db
+    .select({ coverImageUrl: days.coverImageUrl })
+    .from(days)
+    .where(eq(days.tripId, tripId))
+    .orderBy(asc(days.dayIndex));
+  const dayWithCover = tripDays.find((d) => (d.coverImageUrl || "").trim());
+  if (dayWithCover?.coverImageUrl?.trim()) {
+    return dayWithCover.coverImageUrl.trim();
+  }
   const tripStops = await db
     .select({ imageUrl: stops.imageUrl })
     .from(stops)
@@ -105,7 +114,6 @@ export async function listHomeTrips(): Promise<{
     if (hasPersonal || (t.isPublic && t.isFeatured)) {
       const coverImageUrl = await resolveCoverImageForTrip(
         t.id,
-        t.slug,
         t.coverImageUrl
       );
       if (hasPersonal) {
@@ -347,6 +355,8 @@ export async function loadTripBySlug(
               lng: trip.centerLng,
               notesPt: "",
               notesEn: "",
+              transitHintPt: "",
+              transitHintEn: "",
               openingHoursNotePt: "",
               openingHoursNoteEn: "",
               externalUrl: "",
@@ -358,6 +368,8 @@ export async function loadTripBySlug(
             name: anonymizeText(s.name, stayPatterns, "alojamento", flightPatterns),
             notesPt: anonymizeText(s.notesPt, stayPatterns, "alojamento", flightPatterns),
             notesEn: anonymizeText(s.notesEn, stayPatterns, "accommodation", flightPatterns),
+            transitHintPt: anonymizeText(s.transitHintPt, stayPatterns, "alojamento", flightPatterns),
+            transitHintEn: anonymizeText(s.transitHintEn, stayPatterns, "accommodation", flightPatterns),
           };
         });
 

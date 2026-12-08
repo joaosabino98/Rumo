@@ -157,7 +157,7 @@ export const dictionary = {
     featuredTripsTitle: "Cadernos em destaque",
     featuredTripsSubtitle: "Roteiros reais partilhados em modo de leitura para explorar como o Rumo funciona.",
     exploreGuide: "Explorar guia",
-    homeTagline: "O caderno de viagem partilhado para planear em grupo e explorar ao vosso ritmo.",
+    homeTagline: "O caderno de viagem partilhado para planear em grupo e explorar a vários ritmos.",
     homePillar1Title: "Planear em minutos, ajustar na hora",
     homePillar1Body: "Organiza dias completos por bairro e horário, descobre novos recantos e adapta o plano num instante.",
     homePillar2Title: "Cada um ao seu ritmo",

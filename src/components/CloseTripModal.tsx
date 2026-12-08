@@ -9,16 +9,17 @@ import {
   Share2,
   X,
 } from "lucide-react";
-import type { StopRow, TripRow } from "@/lib/types";
+import type { DayRow, StopRow, TripRow } from "@/lib/types";
 import { pickLocale, type Dict, type Locale } from "@/lib/i18n";
 import {
-  VIENNA_GALLERY,
+  EDITORIAL_PLACEHOLDERS,
   getStopEditorialMedia,
   localizeVenueName,
 } from "@/lib/media";
 
 interface CloseTripModalProps {
   trip: TripRow;
+  days?: DayRow[];
   stops: StopRow[];
   locale: Locale;
   t: Dict;
@@ -28,6 +29,7 @@ interface CloseTripModalProps {
 
 export function CloseTripModal({
   trip,
+  days = [],
   stops,
   locale,
   t,
@@ -47,14 +49,42 @@ export function CloseTripModal({
     const seen = new Set<string>();
     const list: { src: string; label: string }[] = [];
 
-    if (trip.slug === "viena-2026") {
-      for (const item of [
-        VIENNA_GALLERY.grabenLights,
-        VIENNA_GALLERY.schoenbrunnAdvent,
-        VIENNA_GALLERY.belvedereTwilight,
-        VIENNA_GALLERY.rathausIceRink,
-        VIENNA_GALLERY.prunksaalLibrary,
-      ]) {
+    if ((trip.coverImageUrl || "").trim()) {
+      const src = trip.coverImageUrl!.trim();
+      seen.add(src);
+      list.push({
+        src,
+        label: pickLocale(locale, trip.titlePt, trip.titleEn),
+      });
+    }
+
+    for (const day of days) {
+      const src = (day.coverImageUrl || "").trim();
+      if (src && !seen.has(src)) {
+        seen.add(src);
+        list.push({
+          src,
+          label: pickLocale(locale, day.titlePt, day.titleEn),
+        });
+      }
+      if (list.length >= 8) break;
+    }
+
+    for (const stop of stops) {
+      if (list.length >= 8) break;
+      const m = getStopEditorialMedia(stop);
+      if (m?.src && !seen.has(m.src)) {
+        seen.add(m.src);
+        list.push({
+          src: m.src,
+          label: localizeVenueName(stop.name, locale),
+        });
+      }
+    }
+
+    if (list.length < 4) {
+      for (const item of EDITORIAL_PLACEHOLDERS.gallery) {
+        if (list.length >= 8) break;
         if (!seen.has(item.src)) {
           seen.add(item.src);
           list.push({
@@ -65,20 +95,8 @@ export function CloseTripModal({
       }
     }
 
-    for (const stop of stops) {
-      const m = getStopEditorialMedia(stop);
-      if (m?.src && !seen.has(m.src)) {
-        seen.add(m.src);
-        list.push({
-          src: m.src,
-          label: localizeVenueName(stop.name, locale),
-        });
-      }
-      if (list.length >= 8) break;
-    }
-
     return list;
-  }, [stops, trip.slug, locale]);
+  }, [days, stops, trip.coverImageUrl, trip.titlePt, trip.titleEn, locale]);
 
   async function handleSave() {
     setSaving(true);

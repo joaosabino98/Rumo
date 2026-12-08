@@ -104,9 +104,6 @@ const GENERIC_VENUE_WORDS = new Set([
   "apartamentos",
   "apartment",
   "apartments",
-  "viena",
-  "vienna",
-  "wien",
 ]);
 
 const SYNONYM_LOOKUP = new Map<string, Set<string>>();

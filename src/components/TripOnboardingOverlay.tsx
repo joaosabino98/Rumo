@@ -10,11 +10,12 @@ import {
   type OptionFilter,
 } from "@/lib/costs";
 import type { Dict, Locale } from "@/lib/i18n";
-import { VIENNA_GALLERY, localizeVenueName } from "@/lib/media";
+import { EDITORIAL_PLACEHOLDERS, localizeVenueName } from "@/lib/media";
 
 interface TripOnboardingOverlayProps {
   destinationName: string;
   tripTitle: string;
+  tripCoverImageUrl?: string;
   itineraryOptions: ItineraryOptionRow[];
   stops: StopRow[];
   hasParallelOptions: boolean;
@@ -35,6 +36,7 @@ function shortenStopLabel(raw: string): string {
 export function TripOnboardingOverlay({
   destinationName,
   tripTitle,
+  tripCoverImageUrl,
   itineraryOptions,
   stops,
   hasParallelOptions,
@@ -50,15 +52,6 @@ export function TripOnboardingOverlay({
     mode === "cards_only" && initialName.trim() ? "cards" : "name"
   );
   const [nameInput, setNameInput] = useState(initialName);
-
-  const isVienna = useMemo(() => {
-    const lower = destinationName.toLowerCase();
-    return (
-      lower.includes("vienna") ||
-      lower.includes("viena") ||
-      lower.includes("wien")
-    );
-  }, [destinationName]);
 
   const optA = useMemo(
     () => getOptionMeta(itineraryOptions, "a", locale),
@@ -115,40 +108,41 @@ export function TripOnboardingOverlay({
   }
 
   const photoA = useMemo(() => {
-    if (isVienna) return VIENNA_GALLERY.hofburgWinter;
     const stop = stops.find(
       (s) => s.optionKey === "a" && (s.imageUrl || "").trim()
     );
-    return stop?.imageUrl
-      ? {
-          src: stop.imageUrl,
-          altPt: stop.name,
-          altEn: stop.name,
-          focalPoint: "center 48%",
-        }
-      : null;
-  }, [isVienna, stops]);
+    if (stop?.imageUrl) {
+      return {
+        src: stop.imageUrl,
+        altPt: stop.name,
+        altEn: stop.name,
+        focalPoint: "center 48%",
+      };
+    }
+    return EDITORIAL_PLACEHOLDERS.optionPrimary;
+  }, [stops]);
 
   const photoB = useMemo(() => {
-    if (isVienna) return VIENNA_GALLERY.freyungMarket;
     const stop = stops.find(
       (s) => s.optionKey === "b" && (s.imageUrl || "").trim()
     );
-    return stop?.imageUrl
-      ? {
-          src: stop.imageUrl,
-          altPt: stop.name,
-          altEn: stop.name,
-          focalPoint: "center 48%",
-        }
-      : null;
-  }, [isVienna, stops]);
+    if (stop?.imageUrl) {
+      return {
+        src: stop.imageUrl,
+        altPt: stop.name,
+        altEn: stop.name,
+        focalPoint: "center 48%",
+      };
+    }
+    return EDITORIAL_PLACEHOLDERS.optionSecondary;
+  }, [stops]);
 
   const backdropSrc = useMemo(() => {
-    if (isVienna) return VIENNA_GALLERY.grabenLights.src;
+    const cover = (tripCoverImageUrl || "").trim();
+    if (cover) return cover;
     const first = stops.find((s) => (s.imageUrl || "").trim());
-    return first?.imageUrl || null;
-  }, [isVienna, stops]);
+    return first?.imageUrl || EDITORIAL_PLACEHOLDERS.heroCover.src;
+  }, [tripCoverImageUrl, stops]);
 
   const cards = [
     {

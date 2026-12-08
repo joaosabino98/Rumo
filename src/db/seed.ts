@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db } from "./index";
+import { db, sqlite } from "./index";
 import { ensureSchema } from "./bootstrap";
 import {
   trips,
@@ -1409,8 +1409,143 @@ export async function seedVienna2026() {
 
   void suggestionVotes;
 
+  backfillSampleTripAssets();
+
   console.log("Seeded Vienna 2026 (viena-2026) successfully.");
 }
+
+const SAMPLE_TRIP_COVER = "/images/vienna/vienna-graben-lights.jpg";
+
+const SAMPLE_DAY_COVERS: Record<string, string> = {
+  "day-viena-1": "/images/vienna/vienna-graben-lights.jpg",
+  "day-viena-2": "/images/vienna/schoenbrunn-advent.jpg",
+  "day-viena-3": "/images/vienna/rathausplatz-icerink.jpg",
+  "day-viena-4": "/images/vienna/belvedere-twilight.jpg",
+  "day-viena-5": "/images/vienna/vienna-railjet-winter.jpg",
+};
+
+const SAMPLE_STOP_IMAGES: Record<string, string> = {
+  "stop-d1-1": "/images/vienna/vienna-railjet-winter.jpg",
+  "stop-d1-2": "/images/vienna/vienna-graben-lights.jpg",
+  "stop-d1-3": "/images/vienna/demel-kaiserschmarrn.jpg",
+  "stop-d1-5": "/images/vienna/freyung-christmas-market.jpg",
+  "stop-d2-1": "/images/vienna/schoenbrunn-advent.jpg",
+  "stop-d2-1a": "/images/vienna/hofburg-winter.jpg",
+  "stop-d2-2": "/images/vienna/vytopna-miniature-train.jpg",
+  "stop-d2-3a": "/images/vienna/nhm-vienna-hall.jpg",
+  "stop-d3-2": "/images/vienna/nhm-vienna-hall.jpg",
+  "stop-d3-3": "/images/vienna/spittelberg-twilight.jpg",
+  "stop-d3-5": "/images/vienna/votivkirche-lightshow.jpg",
+  "stop-d3-6": "/images/vienna/rathausplatz-icerink.jpg",
+  "stop-d4-1": "/images/vienna/prunksaal-library.jpg",
+  "stop-d4-2": "/images/vienna/hofburg-winter.jpg",
+  "stop-d4-2b": "/images/vienna/demel-kaiserschmarrn.jpg",
+  "stop-d4-5": "/images/vienna/belvedere-twilight.jpg",
+  "stop-d5-1": "/images/vienna/vienna-railjet-winter.jpg",
+};
+
+const SAMPLE_STOP_TRANSIT_HINTS: Record<string, { pt: string; en: string }> = {
+  "stop-d1-2": {
+    pt: "Metro U1 direto (Altes Landgut → Stephansplatz, ~12 min)",
+    en: "Direct U1 metro (Altes Landgut → Stephansplatz, ~12 min)",
+  },
+  "stop-d2-1": {
+    pt: "Metro U1 até Karlsplatz + U4 até Schönbrunn (~30 min)",
+    en: "U1 metro to Karlsplatz + U4 to Schönbrunn (~30 min)",
+  },
+  "stop-d2-2": {
+    pt: "Metro U4 direto (Schönbrunn → Kettenbrückengasse, ~10 min)",
+    en: "Direct U4 metro (Schönbrunn → Kettenbrückengasse, ~10 min)",
+  },
+  "stop-d2-4": {
+    pt: "Metro U1 direto até Praterstern (~8–14 min)",
+    en: "Direct U1 metro to Praterstern (~8–14 min)",
+  },
+  "stop-d3-1a": {
+    pt: "Metro U1 direção Oberlaa (2 paragens, ~6 min)",
+    en: "U1 metro toward Oberlaa (2 stops, ~6 min)",
+  },
+  "stop-d3-2": {
+    pt: "Metro U1 direto desde Oberlaa até Karlsplatz / Museumsquartier (~22 min)",
+    en: "Direct U1 metro from Oberlaa to Karlsplatz / Museumsquartier (~22 min)",
+  },
+  "stop-d3-1": {
+    pt: "Metro U1 até Stephansplatz + U3 até Volkstheater (~20 min)",
+    en: "U1 metro to Stephansplatz + U3 to Volkstheater (~20 min)",
+  },
+  "stop-d3-3": {
+    pt: "Elétrico 46 desde Volkstheater (~12 min)",
+    en: "Tram 46 from Volkstheater (~12 min)",
+  },
+  "stop-d3-4": {
+    pt: "Elétrico 43 ou 44 até Schottentor (~10 min)",
+    en: "Tram 43 or 44 to Schottentor (~10 min)",
+  },
+  "stop-d4-1": {
+    pt: "Metro U1 direto até Karlsplatz / Stephansplatz (~15 min)",
+    en: "Direct U1 metro to Karlsplatz / Stephansplatz (~15 min)",
+  },
+  "stop-d4-5": {
+    pt: "Elétrico D até Schloss Belvedere (~12 min)",
+    en: "Tram D to Schloss Belvedere (~12 min)",
+  },
+  "stop-d5-1": {
+    pt: "Metro U1 + Autocarro VAL 1 (05:15) ou ÖBB Railjet (~35 min)",
+    en: "U1 metro + VAL 1 airport bus (05:15) or ÖBB Railjet (~35 min)",
+  },
+};
+
+const SAMPLE_SUGGESTION_IMAGES: Record<string, string> = {
+  "sug-viena-1": "/images/vienna/demel-kaiserschmarrn.jpg",
+  "sug-viena-2": "/images/vienna/belvedere-twilight.jpg",
+};
+
+let sampleAssetsBackfilled = false;
+
+/**
+ * Idempotently populates curated media, transit hints, and legacy metadata on
+ * the bundled sample trip if those columns are still empty in SQLite.
+ */
+export function backfillSampleTripAssets() {
+  if (sampleAssetsBackfilled) return;
+  sampleAssetsBackfilled = true;
+
+  sqlite
+    .prepare(
+      "UPDATE trips SET invite_code = CASE WHEN invite_code IS NULL OR invite_code = 'mI8d10' THEN 'VN26K8' ELSE invite_code END, organizer_name = CASE WHEN organizer_name = '' THEN 'João Sabino' ELSE organizer_name END, cover_image_url = CASE WHEN cover_image_url = '' THEN ? ELSE cover_image_url END WHERE slug = 'viena-2026'"
+    )
+    .run(SAMPLE_TRIP_COVER);
+
+  const updateDayCover = sqlite.prepare(
+    "UPDATE days SET cover_image_url = ? WHERE id = ? AND cover_image_url = ''"
+  );
+  for (const [dayId, url] of Object.entries(SAMPLE_DAY_COVERS)) {
+    updateDayCover.run(url, dayId);
+  }
+
+  const updateStopImage = sqlite.prepare(
+    "UPDATE stops SET image_url = ? WHERE id = ? AND image_url = ''"
+  );
+  for (const [stopId, url] of Object.entries(SAMPLE_STOP_IMAGES)) {
+    updateStopImage.run(url, stopId);
+  }
+
+  const updateStopTransit = sqlite.prepare(
+    "UPDATE stops SET transit_hint_pt = CASE WHEN transit_hint_pt = '' THEN ? ELSE transit_hint_pt END, transit_hint_en = CASE WHEN transit_hint_en = '' THEN ? ELSE transit_hint_en END WHERE id = ?"
+  );
+  for (const [stopId, hint] of Object.entries(SAMPLE_STOP_TRANSIT_HINTS)) {
+    updateStopTransit.run(hint.pt, hint.en, stopId);
+  }
+
+  const updateSuggestionImage = sqlite.prepare(
+    "UPDATE group_suggestions SET image_url = ? WHERE id = ? AND image_url = ''"
+  );
+  for (const [sugId, url] of Object.entries(SAMPLE_SUGGESTION_IMAGES)) {
+    updateSuggestionImage.run(url, sugId);
+  }
+}
+
+export const seedSampleTrip = seedVienna2026;
 
 if (require.main === module) {
   seedVienna2026()

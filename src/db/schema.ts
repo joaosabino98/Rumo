@@ -77,6 +77,7 @@ export const days = sqliteTable("days", {
   themeColorHex: text("theme_color_hex").notNull(),
   summaryPt: text("summary_pt").notNull().default(""),
   summaryEn: text("summary_en").notNull().default(""),
+  coverImageUrl: text("cover_image_url").notNull().default(""),
 });
 
 export const clusters = sqliteTable("clusters", {
@@ -140,6 +141,8 @@ export const stops = sqliteTable("stops", {
   openingHoursNoteEn: text("opening_hours_note_en").notNull().default(""),
   notesPt: text("notes_pt").notNull().default(""),
   notesEn: text("notes_en").notNull().default(""),
+  transitHintPt: text("transit_hint_pt").notNull().default(""),
+  transitHintEn: text("transit_hint_en").notNull().default(""),
   externalUrl: text("external_url").notNull().default(""),
   imageUrl: text("image_url").notNull().default(""),
   imageAttribution: text("image_attribution").notNull().default(""),

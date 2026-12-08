@@ -69,7 +69,8 @@ export function ensureSchema() {
       title_en TEXT NOT NULL,
       theme_color_hex TEXT NOT NULL,
       summary_pt TEXT NOT NULL DEFAULT '',
-      summary_en TEXT NOT NULL DEFAULT ''
+      summary_en TEXT NOT NULL DEFAULT '',
+      cover_image_url TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS clusters (
@@ -125,6 +126,8 @@ export function ensureSchema() {
       opening_hours_note_en TEXT NOT NULL DEFAULT '',
       notes_pt TEXT NOT NULL DEFAULT '',
       notes_en TEXT NOT NULL DEFAULT '',
+      transit_hint_pt TEXT NOT NULL DEFAULT '',
+      transit_hint_en TEXT NOT NULL DEFAULT '',
       external_url TEXT NOT NULL DEFAULT '',
       image_url TEXT NOT NULL DEFAULT '',
       image_attribution TEXT NOT NULL DEFAULT '',
@@ -244,6 +247,15 @@ export function ensureSchema() {
     );
   }
 
+  const dayColumns = sqlite
+    .prepare("PRAGMA table_info(days)")
+    .all() as { name: string }[];
+  if (!dayColumns.some((col) => col.name === "cover_image_url")) {
+    sqlite.exec(
+      "ALTER TABLE days ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
   const stopColumns = sqlite
     .prepare("PRAGMA table_info(stops)")
     .all() as { name: string }[];
@@ -253,6 +265,16 @@ export function ensureSchema() {
   if (!stopColumns.some((col) => col.name === "estimated_cost_eur")) {
     sqlite.exec(
       "ALTER TABLE stops ADD COLUMN estimated_cost_eur REAL NOT NULL DEFAULT 0"
+    );
+  }
+  if (!stopColumns.some((col) => col.name === "transit_hint_pt")) {
+    sqlite.exec(
+      "ALTER TABLE stops ADD COLUMN transit_hint_pt TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!stopColumns.some((col) => col.name === "transit_hint_en")) {
+    sqlite.exec(
+      "ALTER TABLE stops ADD COLUMN transit_hint_en TEXT NOT NULL DEFAULT ''"
     );
   }
   if (!stopColumns.some((col) => col.name === "image_url")) {
@@ -329,13 +351,6 @@ export function ensureSchema() {
   sqlite.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS trips_invite_code_unique ON trips(invite_code) WHERE invite_code IS NOT NULL"
   );
-
-  // Backfill or upgrade legacy mixed-case invite code on existing Vienna seed
-  sqlite
-    .prepare(
-      "UPDATE trips SET invite_code = CASE WHEN invite_code IS NULL OR invite_code = 'mI8d10' THEN 'VN26K8' ELSE invite_code END, organizer_name = CASE WHEN organizer_name = '' THEN 'João Sabino' ELSE organizer_name END WHERE slug = 'viena-2026'"
-    )
-    .run();
 
   initialized = true;
 }

@@ -26,7 +26,7 @@ import { getOptionMeta } from "@/lib/costs";
 import { formatDistance } from "@/lib/geo";
 import { formatShortDate, pickLocale, type Dict, type Locale } from "@/lib/i18n";
 import {
-  VIENNA_GALLERY,
+  EDITORIAL_PLACEHOLDERS,
   localizeVenueName,
 } from "@/lib/media";
 import {
@@ -154,6 +154,7 @@ function renderEditorialReply(content: string): ReactNode {
 interface DiscoverAiPanelProps {
   slug: string;
   destinationName: string;
+  tripCoverImageUrl?: string;
   centerLat: number;
   centerLng: number;
   days: DayRow[];
@@ -199,15 +200,6 @@ const PT_CITY_LABELS: Record<string, string> = {
   kyoto: "Quioto",
 };
 
-function isViennaDestination(destinationName: string): boolean {
-  const lower = destinationName.toLowerCase();
-  return (
-    lower.includes("vienna") ||
-    lower.includes("viena") ||
-    lower.includes("wien")
-  );
-}
-
 function formatDestinationCity(
   destinationName: string,
   locale: Locale
@@ -224,6 +216,7 @@ function formatDestinationCity(
 export function DiscoverAiPanel({
   slug,
   destinationName,
+  tripCoverImageUrl,
   centerLat,
   centerLng,
   days,
@@ -386,10 +379,40 @@ export function DiscoverAiPanel({
     () => formatDestinationCity(destinationName, locale),
     [destinationName, locale]
   );
-  const hasViennaEditorialMedia = useMemo(
-    () => isViennaDestination(destinationName),
-    [destinationName]
-  );
+  const bannerMedia = useMemo(() => {
+    const streetOrMarketPhoto = stops.find(
+      (s) =>
+        (s.category === "market" || s.category === "food") &&
+        (s.imageUrl || "").trim()
+    );
+    if (streetOrMarketPhoto?.imageUrl) {
+      return {
+        src: streetOrMarketPhoto.imageUrl,
+        alt: streetOrMarketPhoto.name,
+      };
+    }
+    const cover = (tripCoverImageUrl || "").trim();
+    if (cover) {
+      return {
+        src: cover,
+        alt: cityLabel || destinationName,
+      };
+    }
+    const anyStop = stops.find((s) => (s.imageUrl || "").trim());
+    if (anyStop?.imageUrl) {
+      return {
+        src: anyStop.imageUrl,
+        alt: anyStop.name,
+      };
+    }
+    return {
+      src: EDITORIAL_PLACEHOLDERS.discoverBanner.src,
+      alt:
+        locale === "pt-PT"
+          ? EDITORIAL_PLACEHOLDERS.discoverBanner.altPt
+          : EDITORIAL_PLACEHOLDERS.discoverBanner.altEn,
+    };
+  }, [stops, tripCoverImageUrl, cityLabel, destinationName, locale]);
 
   const sortedDays = useMemo(
     () => [...days].sort((a, b) => a.dayIndex - b.dayIndex),
@@ -585,22 +608,12 @@ export function DiscoverAiPanel({
     <div className="rumo-fade-up space-y-8">
       {/* Editorial Discovery Banner */}
       <section className="relative overflow-hidden rounded-3xl bg-[var(--bg-night)] p-7 text-white sm:p-10">
-        {hasViennaEditorialMedia ? (
-          <>
-            <img
-              src={VIENNA_GALLERY.spittelbergTwilight.src}
-              alt={
-                locale === "pt-PT"
-                  ? VIENNA_GALLERY.spittelbergTwilight.altPt
-                  : VIENNA_GALLERY.spittelbergTwilight.altEn
-              }
-              className="absolute inset-0 h-full w-full object-cover opacity-40"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/92 via-[#101826]/75 to-[#101826]/40" />
-          </>
-        ) : (
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(230,194,122,0.18),transparent_55%),linear-gradient(135deg,#101826_0%,#192338_100%)]" />
-        )}
+        <img
+          src={bannerMedia.src}
+          alt={bannerMedia.alt}
+          className="absolute inset-0 h-full w-full object-cover opacity-40"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#101826]/92 via-[#101826]/75 to-[#101826]/40" />
 
         <div className="relative z-10 max-w-xl">
           <h2 className="font-display text-3xl font-medium text-white sm:text-4xl">

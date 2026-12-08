@@ -26,7 +26,7 @@ import {
   getOptionMeta,
 } from "@/lib/costs";
 import { pickLocale, type Dict, type Locale } from "@/lib/i18n";
-import { VIENNA_GALLERY, localizeVenueName } from "@/lib/media";
+import { EDITORIAL_PLACEHOLDERS, localizeVenueName } from "@/lib/media";
 
 interface PassesDrawerProps {
   slug: string;
@@ -101,21 +101,33 @@ export function PassesDrawer({
     }
   }
 
-  const heroImage =
-    slug === "viena-2026"
-      ? {
-          src: VIENNA_GALLERY.railjetWinter.src,
-          alt:
-            locale === "pt-PT"
-              ? VIENNA_GALLERY.railjetWinter.altPt
-              : VIENNA_GALLERY.railjetWinter.altEn,
-        }
-      : (() => {
-          const stopWithPhoto = stops.find((s) => (s.imageUrl || "").trim());
-          return stopWithPhoto
-            ? { src: stopWithPhoto.imageUrl, alt: stopWithPhoto.name }
-            : null;
-        })();
+  const heroImage = (() => {
+    const transitOrStayPhoto = stops.find(
+      (s) =>
+        (s.category === "transit" || s.category === "stay") &&
+        (s.imageUrl || "").trim()
+    );
+    if (transitOrStayPhoto?.imageUrl) {
+      return {
+        src: transitOrStayPhoto.imageUrl,
+        alt: transitOrStayPhoto.name,
+      };
+    }
+    const anyStopPhoto = stops.find((s) => (s.imageUrl || "").trim());
+    if (anyStopPhoto?.imageUrl) {
+      return {
+        src: anyStopPhoto.imageUrl,
+        alt: anyStopPhoto.name,
+      };
+    }
+    return {
+      src: EDITORIAL_PLACEHOLDERS.logisticsBanner.src,
+      alt:
+        locale === "pt-PT"
+          ? EDITORIAL_PLACEHOLDERS.logisticsBanner.altPt
+          : EDITORIAL_PLACEHOLDERS.logisticsBanner.altEn,
+    };
+  })();
 
   return (
     <div className="rumo-fade-up space-y-12">

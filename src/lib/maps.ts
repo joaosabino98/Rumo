@@ -101,69 +101,6 @@ export function buildFullDayRouteUrl(
   return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}${waypointsParam}&travelmode=${travelMode}`;
 }
 
-const KNOWN_VIENNA_TRANSIT_HINTS: Record<string, { pt: string; en: string }> = {
-  "stop-d1-1->stop-d1-2": {
-    pt: "Metro U1 direto (Altes Landgut → Stephansplatz, ~12 min)",
-    en: "Direct U1 metro (Altes Landgut → Stephansplatz, ~12 min)",
-  },
-  "stay->stop-d2-1": {
-    pt: "Metro U1 até Karlsplatz + U4 até Schönbrunn (~30 min)",
-    en: "U1 metro to Karlsplatz + U4 to Schönbrunn (~30 min)",
-  },
-  "stop-d2-1->stop-d2-2": {
-    pt: "Metro U4 direto até Kettenbrückengasse (~10 min)",
-    en: "Direct U4 metro to Kettenbrückengasse (~10 min)",
-  },
-  "stop-d2-1a->stop-d2-2": {
-    pt: "Metro U4 direto (Hietzing / Schönbrunn → Kettenbrückengasse, ~10 min)",
-    en: "Direct U4 metro (Hietzing / Schönbrunn → Kettenbrückengasse, ~10 min)",
-  },
-  "stop-d2-1b->stop-d2-2": {
-    pt: "Metro U4 direto (Schönbrunn → Kettenbrückengasse, ~10 min)",
-    en: "Direct U4 metro (Schönbrunn → Kettenbrückengasse, ~10 min)",
-  },
-  "stop-d2-3->stop-d2-4": {
-    pt: "Metro U1 direto (Karlsplatz → Praterstern, ~8 min)",
-    en: "Direct U1 metro (Karlsplatz → Praterstern, ~8 min)",
-  },
-  "stop-d2-3a->stop-d2-4": {
-    pt: "Metro U2/U1 até Praterstern (~14 min)",
-    en: "U2/U1 metro to Praterstern (~14 min)",
-  },
-  "stay->stop-d3-1a": {
-    pt: "Metro U1 direção Oberlaa (2 paragens, ~6 min)",
-    en: "U1 metro toward Oberlaa (2 stops, ~6 min)",
-  },
-  "stop-d3-1a->stop-d3-2": {
-    pt: "Metro U1 direto desde Oberlaa até Karlsplatz / Museumsquartier (~22 min)",
-    en: "Direct U1 metro from Oberlaa to Karlsplatz / Museumsquartier (~22 min)",
-  },
-  "stay->stop-d3-1": {
-    pt: "Metro U1 até Stephansplatz + U3 até Volkstheater (~20 min)",
-    en: "U1 metro to Stephansplatz + U3 to Volkstheater (~20 min)",
-  },
-  "stop-d3-2->stop-d3-3": {
-    pt: "Elétrico 46 desde Volkstheater (~12 min)",
-    en: "Tram 46 from Volkstheater (~12 min)",
-  },
-  "stop-d3-3->stop-d3-4": {
-    pt: "Elétrico 43 ou 44 até Schottentor (~10 min)",
-    en: "Tram 43 or 44 to Schottentor (~10 min)",
-  },
-  "stay->stop-d4-1": {
-    pt: "Metro U1 direto até Karlsplatz / Stephansplatz (~15 min)",
-    en: "Direct U1 metro to Karlsplatz / Stephansplatz (~15 min)",
-  },
-  "stop-d4-4->stop-d4-5": {
-    pt: "Elétrico D até Schloss Belvedere (~12 min)",
-    en: "Tram D to Schloss Belvedere (~12 min)",
-  },
-  "stay->stop-d5-1": {
-    pt: "Metro U1 + Autocarro VAL 1 (05:15) ou ÖBB Railjet (~35 min)",
-    en: "U1 metro + VAL 1 airport bus (05:15) or ÖBB Railjet (~35 min)",
-  },
-};
-
 export interface LegConnectionInfo {
   mode: "walking" | "transit";
   distanceMeters: number;
@@ -172,12 +109,11 @@ export interface LegConnectionInfo {
 }
 
 export function describeLegConnection(params: {
-  fromId?: string;
   fromLat: number;
   fromLng: number;
-  toId?: string;
   toLat: number;
   toLng: number;
+  transitHint?: string;
   locale: Locale;
   provider: MapProvider;
 }): LegConnectionInfo | null {
@@ -208,13 +144,12 @@ export function describeLegConnection(params: {
     return { mode, distanceMeters: walkMeters, summary, url };
   }
 
-  const key = `${params.fromId || ""}->${params.toId || ""}`;
-  const known = KNOWN_VIENNA_TRANSIT_HINTS[key];
-  if (known) {
+  const customHint = (params.transitHint || "").trim();
+  if (customHint) {
     return {
       mode,
       distanceMeters: straight,
-      summary: params.locale === "pt-PT" ? known.pt : known.en,
+      summary: customHint,
       url,
     };
   }

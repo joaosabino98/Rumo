@@ -62,6 +62,7 @@ export interface DayRow {
   themeColorHex: string;
   summaryPt: string;
   summaryEn: string;
+  coverImageUrl?: string;
 }
 
 export interface ClusterRow {
@@ -117,6 +118,8 @@ export interface StopRow {
   openingHoursNoteEn: string;
   notesPt: string;
   notesEn: string;
+  transitHintPt?: string;
+  transitHintEn?: string;
   externalUrl: string;
   imageUrl?: string;
   imageAttribution?: string;

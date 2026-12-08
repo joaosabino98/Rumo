@@ -489,11 +489,7 @@ export function GroupBoard({
             const matchedDay = days.find((d) => d.id === sug.suggestedDayId);
             const chosenApproveDay =
               approveDayMap[sug.id] ?? sug.suggestedDayId ?? days[0]?.id ?? "";
-            const media = getSuggestionMedia(
-              sug.placeName,
-              sug.imageUrl,
-              sug.id
-            );
+            const media = getSuggestionMedia(sug.placeName, sug.imageUrl);
 
             return (
               <article
