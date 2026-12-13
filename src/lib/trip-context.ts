@@ -89,7 +89,7 @@ export function buildTripContextSummary(input: TripContextInput): string {
     `- Destination: ${trip.destinationName} (${trip.centerLat.toFixed(4)}, ${trip.centerLng.toFixed(4)})`
   );
   lines.push(
-    `- Dates: ${trip.startDate} to ${trip.endDate} · Group size: ${trip.travelerCount}`
+    `- Dates: ${trip.startDate && trip.endDate ? `${trip.startDate} to ${trip.endDate}` : `${days.length} days (flexible dates)`} · Group size: ${trip.travelerCount}`
   );
 
   if (stays.length > 0) {
@@ -114,7 +114,7 @@ export function buildTripContextSummary(input: TripContextInput): string {
     if (focused) {
       const title = locale === "pt-PT" ? focused.titlePt : focused.titleEn;
       lines.push(
-        `- Currently focused day by organizer: Day ${focused.dayIndex} (${focused.date}) — ${title}`
+        `- Currently focused day by organizer: Day ${focused.dayIndex}${focused.date ? ` (${focused.date})` : ""} — ${title}`
       );
     }
   }
@@ -124,11 +124,11 @@ export function buildTripContextSummary(input: TripContextInput): string {
 
   for (const day of sortedDays) {
     const title = locale === "pt-PT" ? day.titlePt : day.titleEn;
-    const w = weatherByDate.get(day.date);
+    const w = day.date ? weatherByDate.get(day.date) : undefined;
     const weatherNote = w
       ? ` · Weather: ${Math.round(w.tempMin)}–${Math.round(w.tempMax)}°C, rain ${w.precipProbMax}%`
       : "";
-    lines.push(`Day ${day.dayIndex} (${day.date}) — ${title}${weatherNote}`);
+    lines.push(`Day ${day.dayIndex}${day.date ? ` (${day.date})` : ""} — ${title}${weatherNote}`);
 
     const dayStops = stops
       .filter((s) => s.dayId === day.id)

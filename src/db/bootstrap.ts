@@ -18,6 +18,7 @@ export function ensureSchema() {
       traveler_count INTEGER NOT NULL DEFAULT 2,
       start_date TEXT NOT NULL,
       end_date TEXT NOT NULL,
+      dates_flexible INTEGER NOT NULL DEFAULT 0,
       default_locale TEXT NOT NULL DEFAULT 'pt-PT',
       is_public INTEGER NOT NULL DEFAULT 0,
       is_featured INTEGER NOT NULL DEFAULT 0,
@@ -345,6 +346,11 @@ export function ensureSchema() {
   if (!tripColumns.some((col) => col.name === "cover_image_url")) {
     sqlite.exec(
       "ALTER TABLE trips ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!tripColumns.some((col) => col.name === "dates_flexible")) {
+    sqlite.exec(
+      "ALTER TABLE trips ADD COLUMN dates_flexible INTEGER NOT NULL DEFAULT 0"
     );
   }
 

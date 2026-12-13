@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BookCheck,
   Check,
   Globe,
   Lock,
   Share2,
+  Trash2,
   X,
 } from "lucide-react";
 import type { DayRow, StopRow, TripRow } from "@/lib/types";
@@ -36,6 +38,7 @@ export function CloseTripModal({
   onClose,
   onSaved,
 }: CloseTripModalProps) {
+  const router = useRouter();
   const [closingNote, setClosingNote] = useState(trip.closingNote || "");
   const [coverImageUrl, setCoverImageUrl] = useState(trip.coverImageUrl || "");
   const [isPublic, setIsPublic] = useState(Boolean(trip.isPublic));
@@ -43,6 +46,8 @@ export function CloseTripModal({
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [sharedPublic, setSharedPublic] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
   const coverCandidates = useMemo(() => {
@@ -150,6 +155,34 @@ export function CloseTripModal({
     await navigator.clipboard?.writeText(publicUrl).catch(() => {});
     setSharedPublic(true);
     setTimeout(() => setSharedPublic(false), 2000);
+  }
+
+  async function handleDeleteTrip() {
+    setDeleting(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/trips/${trip.slug}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        setError(
+          locale === "pt-PT"
+            ? "Não foi possível eliminar este caderno."
+            : "Could not delete this notebook."
+        );
+        setDeleting(false);
+        return;
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setError(
+        locale === "pt-PT"
+          ? "Sem ligação para eliminar este caderno."
+          : "Offline — unable to delete this notebook."
+      );
+      setDeleting(false);
+    }
   }
 
   return (
@@ -283,6 +316,58 @@ export function CloseTripModal({
               </div>
             </section>
           )}
+
+          {/* Delete Trip (explicit 2-step confirmation) */}
+          <section className="border-t border-[var(--border-hairline)] pt-4">
+            {!confirmingDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-muted)] transition-colors hover:text-[var(--accent-garnet)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {locale === "pt-PT"
+                  ? "Eliminar este caderno"
+                  : "Delete this notebook"}
+              </button>
+            ) : (
+              <div className="rounded-2xl border border-[var(--accent-garnet)]/30 bg-[var(--accent-garnet)]/6 p-3.5">
+                <p className="text-xs font-semibold text-[var(--accent-garnet)]">
+                  {locale === "pt-PT"
+                    ? `Eliminar "${pickLocale(locale, trip.titlePt, trip.titleEn)}" permanentemente?`
+                    : `Permanently delete "${pickLocale(locale, trip.titlePt, trip.titleEn)}"?`}
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--ink-secondary)]">
+                  {locale === "pt-PT"
+                    ? "Remove todos os dias, paragens, sugestões e código de convite. Não pode ser desfeito."
+                    : "Removes all days, stops, group suggestions, and invite code. This cannot be undone."}
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleDeleteTrip}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-garnet)] px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {deleting
+                      ? "..."
+                      : locale === "pt-PT"
+                      ? "Sim, eliminar"
+                      : "Yes, delete"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => setConfirmingDelete(false)}
+                    className="rounded-full border border-[var(--border-hairline)] bg-white px-3.5 py-1.5 text-xs font-semibold text-[var(--ink-secondary)]"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
 
           {error && (
             <p className="text-xs font-medium text-[var(--accent-garnet)]">

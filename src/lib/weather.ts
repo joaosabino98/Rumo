@@ -5,6 +5,7 @@ import { weatherCache } from "@/db/schema";
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 
 interface OpenMeteoResponse {
+  timezone?: string;
   daily?: {
     time: string[];
     sunrise: string[];
@@ -23,6 +24,31 @@ interface OpenMeteoResponse {
   };
 }
 
+export async function resolveTimezoneForCoords(
+  lat: number,
+  lng: number
+): Promise<string> {
+  try {
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", String(lat));
+    url.searchParams.set("longitude", String(lng));
+    url.searchParams.set("timezone", "auto");
+    url.searchParams.set("forecast_days", "1");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    const res = await fetch(url.toString(), { signal: controller.signal });
+    clearTimeout(timeout);
+
+    if (!res.ok) return "Europe/Lisbon";
+    const data = (await res.json()) as { timezone?: string };
+    const tz = (data.timezone || "").trim();
+    return tz && tz !== "GMT" ? tz : "Europe/Lisbon";
+  } catch {
+    return "Europe/Lisbon";
+  }
+}
+
 export async function syncWeatherForTrip(params: {
   tripId: string;
   lat: number;
@@ -33,6 +59,13 @@ export async function syncWeatherForTrip(params: {
   force?: boolean;
 }): Promise<{ updated: boolean; source: "open-meteo" | "cache" }> {
   const { tripId, lat, lng, timezone, startDate, endDate, force } = params;
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(endDate)
+  ) {
+    return { updated: false, source: "cache" };
+  }
 
   if (!force) {
     const existing = await db

@@ -85,6 +85,7 @@ function sortMyTrips(list: TripRow[]): TripRow[] {
   const today = new Date().toISOString().slice(0, 10);
   const rank = (t: TripRow) => {
     if (t.status === "archived") return 3;
+    if (t.datesFlexible || !t.startDate || !t.endDate) return 1; // planning / flexible
     if (t.startDate <= today && t.endDate >= today) return 0; // ongoing
     if (t.startDate > today) return 1; // upcoming
     return 2; // ended recently
@@ -92,7 +93,7 @@ function sortMyTrips(list: TripRow[]): TripRow[] {
   return [...list].sort((a, b) => {
     const rDiff = rank(a) - rank(b);
     if (rDiff !== 0) return rDiff;
-    return b.startDate.localeCompare(a.startDate);
+    return (b.startDate || b.createdAt).localeCompare(a.startDate || a.createdAt);
   });
 }
 

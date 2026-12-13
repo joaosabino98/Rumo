@@ -449,7 +449,8 @@ export function GroupBoard({
                 <option value="">{t.anyDay}</option>
                 {days.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {t.day} {d.dayIndex} ({d.date.slice(5)})
+                    {t.day} {d.dayIndex}
+                    {d.date ? ` (${d.date.slice(5)})` : ""}
                   </option>
                 ))}
               </select>

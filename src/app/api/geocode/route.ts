@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { searchPhotonPlaces } from "@/lib/photon";
+import { searchDestinations, searchPhotonPlaces } from "@/lib/photon";
 import { checkRateLimit, getClientIp } from "@/lib/security";
 
 export async function GET(req: Request) {
@@ -20,6 +20,9 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q") || "";
+  const mode = searchParams.get("mode") || "places";
+  const lang = searchParams.get("lang") === "en" ? "en" : "pt";
+  const city = (searchParams.get("city") || "").trim();
   const latParam = searchParams.get("lat");
   const lngParam = searchParams.get("lng");
 
@@ -27,11 +30,21 @@ export async function GET(req: Request) {
     return NextResponse.json({ results: [] });
   }
 
+  if (mode === "destination") {
+    const results = await searchDestinations({
+      query: q,
+      language: lang,
+      limit: 6,
+    });
+    return NextResponse.json({ results });
+  }
+
   const centerLat = latParam ? Number(latParam) : undefined;
   const centerLng = lngParam ? Number(lngParam) : undefined;
 
   const results = await searchPhotonPlaces({
     query: q,
+    cityName: city || undefined,
     centerLat: Number.isFinite(centerLat) ? centerLat : undefined,
     centerLng: Number.isFinite(centerLng) ? centerLng : undefined,
     limit: 6,

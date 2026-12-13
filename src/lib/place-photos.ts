@@ -113,11 +113,12 @@ function isGoodWikimediaThumbnail(
   const h = thumb.height ?? 0;
   if (scoreAspectRatio(w, h) === null) return null;
 
-  if (page.coordinates && page.coordinates.length > 0) {
-    const coord = page.coordinates[0];
-    const dist = haversineMeters(targetLat, targetLng, coord.lat, coord.lon);
-    if (dist > 25_000) return null; // avoid matching same-named landmark in another city
+  if (!page.coordinates || page.coordinates.length === 0) {
+    return null; // require verified geographic coordinates so homonyms (e.g. Lotus Evora car) are never matched
   }
+  const coord = page.coordinates[0];
+  const dist = haversineMeters(targetLat, targetLng, coord.lat, coord.lon);
+  if (dist > 25_000) return null; // avoid matching same-named landmark in another city
 
   return src;
 }
@@ -152,14 +153,18 @@ async function fetchWikimediaPhoto(params: {
 }): Promise<ResolvedPlacePhoto | null> {
   const city = params.destinationName.split(",")[0]?.trim() || "";
   const cleanName = params.name.split(/\s*\(/)[0]?.trim() || params.name;
+  const searchPhrase =
+    cleanName.toLowerCase() === city.toLowerCase()
+      ? params.destinationName.trim() || cleanName
+      : `${cleanName} ${city}`.trim();
 
   // 1. Title search on English Wikipedia (best coverage for international landmarks & museums)
   try {
     const searchUrl = new URL("https://en.wikipedia.org/w/api.php");
     searchUrl.searchParams.set("action", "query");
     searchUrl.searchParams.set("generator", "search");
-    searchUrl.searchParams.set("gsrsearch", `${cleanName} ${city}`.trim());
-    searchUrl.searchParams.set("gsrlimit", "4");
+    searchUrl.searchParams.set("gsrsearch", searchPhrase);
+    searchUrl.searchParams.set("gsrlimit", "6");
     searchUrl.searchParams.set("prop", "pageimages|coordinates");
     searchUrl.searchParams.set("piprop", "thumbnail");
     searchUrl.searchParams.set("pithumbsize", "960");
@@ -452,6 +457,7 @@ function isTrustedRemoteImageUrl(rawUrl: string): boolean {
     const host = parsed.hostname.toLowerCase();
     return (
       host === "upload.wikimedia.org" ||
+      host === "thumb.wikimedia.org" ||
       host === "places.googleapis.com" ||
       host.endsWith(".googleusercontent.com")
     );

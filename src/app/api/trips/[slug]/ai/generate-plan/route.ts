@@ -15,6 +15,7 @@ import {
 import { isOrganizerAuthenticated } from "@/lib/auth";
 import { runAiJob } from "@/lib/ai";
 import { kMeansClusters } from "@/lib/geo";
+import { isSameOriginRequest } from "@/lib/security";
 
 interface DichotomySide {
   labelPt: string;
@@ -54,9 +55,12 @@ interface FullPlanOutput {
 }
 
 export async function POST(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });
@@ -99,7 +103,7 @@ export async function POST(
       temperature: 0.3,
       systemPrompt:
         "You are Rumo's trip planner. Group nearby stops into days so travelers move between places on foot (under 1 km) or by public transit (metro, tram, bus, train). Keep major anchors, meals, and evening highlights as optionKey='shared', and where stops diverge in pace, theme, or intensity, schedule parallel split windows with optionKey='a' vs optionKey='b' before regrouping. Generate a sharp, natural contrasting dichotomy in optionsDichotomy (short human titles in pt-PT and en, max 4 words each, never generic 'Option A/B' alone — e.g. 'Museus, Palácios e Carruagens' vs 'Ritmo Leve', or 'Arte e História' vs 'Mercados e Cafés'). Respect weekday closures, weather/sunset, arrival/departure windows, and NEVER move stops with isLocked=true. In day titles, summaries, and alerts, refer to the stay generically as 'alojamento' (pt-PT) or 'accommodation' (en) instead of repeating the hotel/apartment name or street address, and mention only general transport modes (plane, train, metro, bus) without flight numbers or specific bus/metro line numbers tied to the stay. Never use technical words like 'cluster' or 'pool'.",
-      userPrompt: `Trip: ${trip.destinationName} (${trip.startDate} to ${trip.endDate}, ${trip.travelerCount} travelers)
+      userPrompt: `Trip: ${trip.destinationName} (${trip.datesFlexible || !trip.startDate || !trip.endDate ? `${tripDays.length} days, flexible dates` : `${trip.startDate} to ${trip.endDate}`}, ${trip.travelerCount} travelers)
 Stay: ${JSON.stringify(tripStays[0] ?? null)}
 Current options: ${JSON.stringify(existingOptions)}
 Transport legs: ${JSON.stringify(tripLegs)}

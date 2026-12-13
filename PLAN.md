@@ -142,20 +142,20 @@ Rumo's visual identity blends **editorial travel magazines with crisp European w
 
 ## 4. Data Model (SQLite / Drizzle)
 
-> **Multi-Trip & Media Evolution Note:** Remaining Vienna-specific assumptions in legacy UI sections (such as static `VIENNA_GALLERY` fallbacks in `src/lib/media.ts`, hardcoded `GROUP_TRAVELERS` chips, and two-column `*Pt`/`*En` content fields) are slated to transition to trip-scoped database fields (`imageUrl` on `trips`, `days`, `stops`, and `group_suggestions`; per-trip `trip_travelers`; and locale-keyed content maps).
+> **Multi-Trip & Media Status:** Vienna-specific media and transit hints have been fully decoupled into database-backed fields (`trips.coverImageUrl`, `days.coverImageUrl`, `stops.imageUrl`, `stops.transitHintPt/En`, `group_suggestions.imageUrl`) with centralized, swappable `EDITORIAL_PLACEHOLDERS` in `src/lib/media.ts`. Remaining evolutions (per-trip `trip_travelers`, organizer user accounts, and locale-keyed content maps beyond `pt-PT`/`en`) are tracked in the Release Roadmap below.
 
-- **`trips`**: `id`, `slug` (unguessable share slug, e.g. `dest-2026-x9k2`), `title`, `destinationName`, `centerLat`, `centerLng`, `countryCode`, `timezone`, `travelerCount`, `startDate`, `endDate`, `defaultLocale` (`pt-PT` | `en`), `organizerPinHash` (optional per-trip PIN), `createdAt`, `updatedAt`.
-- **`stays`**: `id`, `tripId`, `name`, `address`, `lat`, `lng`, `checkInNote`, `luggageStrategyNote`, `startDate`, `endDate`.
+- **`trips`**: `id`, `slug` (unguessable share slug, e.g. `dest-2026-x9k2`), `titlePt`, `titleEn`, `destinationName`, `centerLat`, `centerLng`, `countryCode`, `timezone`, `travelerCount`, `startDate`, `endDate`, `datesFlexible` (boolean), `defaultLocale` (`pt-PT` | `en`), `isPublic`, `isFeatured`, `status` (`active` | `archived`), `closingNote`, `coverImageUrl`, `inviteCode`, `organizerName`, `organizerPinHash` (optional per-trip PIN), `createdAt`, `updatedAt`.
+- **`stays`**: `id`, `tripId`, `name`, `address`, `lat`, `lng`, `externalUrl`, `checkInNotePt/En`, `luggageStrategyNotePt/En`, `startDate`, `endDate`.
 - **`transport_legs`**: `id`, `tripId`, `direction` (`arrival` | `departure`), `mode` (`flight` | `train` | `bus` | `other`), `code` (e.g. flight number), `departureTime`, `arrivalTime`, `terminalOrStation`, `transferSummaryPt`, `transferSummaryEn`.
-- **`days`**: `id`, `tripId`, `dayIndex`, `date` (`YYYY-MM-DD`), `titlePt`, `titleEn`, `themeColorHex`, `summaryPt`, `summaryEn`.
+- **`days`**: `id`, `tripId`, `dayIndex`, `date` (`YYYY-MM-DD` or `""` when `datesFlexible`), `titlePt`, `titleEn`, `themeColorHex`, `summaryPt`, `summaryEn`, `coverImageUrl`.
 - **`clusters`**: `id`, `tripId`, `dayId`, `namePt`, `nameEn`, `colorHex`, `transitHintPt`, `transitHintEn`, `centroidLat`, `centroidLng`.
-- **`stops`**: `id`, `tripId`, `dayId` (nullable if in candidate pool), `clusterId`, `sortOrder`, `name`, `category` (`museum` | `palace` | `market` | `church` | `park` | `food` | `shop` | `event` | `transit` | `stay`), `address`, `lat`, `lng`, `plannedStart` (`HH:MM`), `plannedEnd` (`HH:MM`), `durationMinutes`, `isLocked` (boolean), `isIndoor` (boolean), `bookingStatus` (`required_online` | `recommended_online` | `on_site` | `free`), `priceInfoPt`, `priceInfoEn`, `openingHoursNotePt`, `openingHoursNoteEn`, `notesPt`, `notesEn`, `externalUrl`, `source` (`user` | `ai_recommended` | `group_suggestion`).
-- **`pass_recommendations`**: `id`, `tripId`, `name`, `priceEur`, `verdict` (`recommended` | `conditional` | `skip`), `CoverageSummaryPt`, `CoverageSummaryEn`, `mathBreakdownPt`, `mathBreakdownEn`.
+- **`stops`**: `id`, `tripId`, `dayId` (nullable if optional place), `clusterId`, `sortOrder`, `name`, `category` (`museum` | `palace` | `market` | `church` | `park` | `food` | `shop` | `event` | `transit` | `stay`), `address`, `lat`, `lng`, `plannedStart` (`HH:MM`), `plannedEnd` (`HH:MM`), `durationMinutes`, `isLocked` (boolean), `isIndoor` (boolean), `bookingStatus` (`required_online` | `recommended_online` | `on_site` | `free`), `optionKey` (`null` | `a` | `b`), `estimatedCostEur`, `priceInfoPt`, `priceInfoEn`, `openingHoursNotePt`, `openingHoursNoteEn`, `notesPt`, `notesEn`, `transitHintPt`, `transitHintEn`, `externalUrl`, `imageUrl`, `imageAttribution`, `source` (`user` | `ai_recommended` | `group_suggestion`).
+- **`pass_recommendations`**: `id`, `tripId`, `name`, `priceEur`, `verdict` (`recommended` | `conditional` | `skip`), `targetOptionKey`, `coverageSummaryPt`, `coverageSummaryEn`, `mathBreakdownPt`, `mathBreakdownEn`.
 - **`trip_alerts`**: `id`, `tripId`, `dayId` (nullable for trip-wide alerts), `severity` (`critical` | `warning` | `tip`), `category` (`transit` | `closure` | `weather` | `booking`), `titlePt`, `titleEn`, `bodyPt`, `bodyEn`.
-- **`group_suggestions`**: `id`, `tripId`, `placeName`, `address`, `lat`, `lng`, `authorName`, `authorInitials`, `note`, `status` (`open` | `approved` | `archived`), `suggestedDayId`, `createdAt`.
+- **`group_suggestions`**: `id`, `tripId`, `placeName`, `address`, `lat`, `lng`, `authorName`, `authorInitials`, `note`, `imageUrl`, `imageAttribution`, `status` (`open` | `approved` | `archived`), `suggestedDayId`, `createdAt`.
 - **`suggestion_votes`**: `id`, `suggestionId`, `voterToken` (device UUID), `voterName`, `voterInitials`, `createdAt` (unique on `suggestionId + voterToken`).
 - **`weather_cache`**: `tripId`, `date`, `hourlyJson`, `sunrise`, `sunset`, `tempMin`, `tempMax`, `precipProbMax`, `weatherCode`, `fetchedAt`.
-- **`ai_jobs`**: `id`, `tripId`, `jobType` (`full_plan` | `reoptimize_day` | `discover_places` | `parse_flight`), `status` (`queued` | `running` | `completed` | `failed`), `inputJson`, `resultJson`, `error`, `createdAt`, `completedAt`.
+- **`ai_jobs`**: `id`, `tripId`, `jobType` (`full_plan` | `bootstrap_itinerary` | `reoptimize_day` | `discover_places` | `recommend_areas` | `parse_flight` | `trip_chat`), `status` (`queued` | `running` | `completed` | `failed`), `inputJson`, `resultJson`, `error`, `createdAt`, `completedAt`.
 
 ---
 
@@ -180,7 +180,16 @@ All AI endpoints require a valid Organizer session cookie (unlocked via `ADMIN_P
    - **Process:** Assigns stops to days respecting weekday closures and locked anchors, generates contrasting parallel route options (`a` vs `b`) where appropriate, creates logistics/weather alerts, and outputs localized day summaries.
 
 4. **Flight / Booking Text Parser (`POST /api/ai/parse-logistics`)**
-   - Extracts flight codes, departure/arrival timestamps, and terminals from pasted confirmation text into structured `transport_legs` fields.
+   - Extracts flight codes, departure/arrival timestamps, and terminals from pasted confirmation text into structured `transport_legs` fields (supports pre-trip preview during `/new` or saving directly to an existing trip).
+
+5. **Accommodation Neighborhood Advisor (`POST /api/ai/recommend-areas`)**
+   - Recommends 2–3 well-placed neighborhoods based on destination, group size, budget tier, experience styles, and traveler wishlist notes, returning verified coordinates and pre-filtered Booking, Airbnb, and Google Hotels links.
+
+6. **First-Draft Trip Bootstrap (`POST /api/trips/[slug]/ai/bootstrap-itinerary` + silent `POST /api/trips/[slug]/media/enrich`)**
+   - Generates a coherent multi-day draft itinerary (with optional A/B parallel rhythms for groups of 3+) from traveler preferences, arrival/departure windows, and freeform notes, then silently resolves and caches highlight stop/day photography in the background.
+
+7. **Conversational Local Guide (`POST /api/trips/[slug]/ai/chat`)**
+   - Unified conversational travel guide inside the Discover tab with trip context, geocoded candidate cards, and parallel alternative insertion.
 
 ---
 
@@ -211,3 +220,35 @@ To run reliably on an unattended Apple Silicon Mac throughout a multi-day trip:
    - **`com.rumo.web.plist`:** Runs `npm run start -- -H 0.0.0.0 -p 3000` inside `/Users/joasabino/Documents/Dev/rumo`, `RunAtLoad=true`, `KeepAlive=true`.
    - **`com.rumo.cloudflared.plist`:** Maintains the Cloudflare Tunnel to `127.0.0.1:3000`.
    - **`scripts/trip-mode.sh`:** Starts/verifies services, brings up the Cloudflare Tunnel, prints shareable URLs, and runs `caffeinate -dims` on AC power.
+
+---
+
+## 8. Release Roadmap (`0.1` → `1.0`)
+
+### `0.1` · Foundation & Hardening *(Released)*
+- Security hardening (`isSameOriginRequest`, `httpOnly` signed cookies, safe URLs, rate limits), unambiguous `A-Z0-9` invite codes (`/join/[code]`), mobile Web Share, and initial Vienna decoupling.
+
+### `0.2` · Editorial Homepage & Journal Closure *(Released)*
+- Editorial landing page, post-trip journal closure modal (`CloseTripModal`), public guide anonymization (hiding private accommodation, flights, names, and suggestions), place map links, and CLI showcase curation (`npm run feature-trip`).
+
+### `0.3` · Guided Trip Creation & Full Decoupling *(In `develop`, ready for release)*
+- Complete Vienna decoupling (`EDITORIAL_PLACEHOLDERS`, DB-backed `days.coverImageUrl` & `stops.transitHintPt/En`, removal of hardcoded `"16:04"` dusk fallback).
+- Full-screen multi-step trip creation wizard (`/new`) informed by [PERSONAS.md](PERSONAS.md): MapLibre `flyTo` destination selector (locality-only geocoding + auto timezone + non-blocking cover photo), fixed & flexible dates (`dates_flexible`) with quick times or booking paste, experience styles + unified language-friendly wishlist input, AI neighborhood recommendations with interactive map & pre-filtered Booking/Airbnb/Google links, calibrated slow progress curve with delayed-response reassurance, and progressive first-draft generation + silent background photo enrichment.
+- Trip deletion (`DELETE /api/trips/[slug]`) with orphan media-cache cleanup, `thumb.wikimedia.org` local caching fix, 100% same-origin protection across mutation endpoints, and network-first `sw.js` (`v8`).
+
+### `0.4` · Full Multi-Trip Editing, Background Generation & PWA Push *(Next)*
+- **Complete post-creation CRUD:** Add, edit, and delete stays (`stays`), manual transport legs (`transport_legs`), city passes (`pass_recommendations`, including AI pass evaluation for new cities), and local alerts (`trip_alerts`); edit trip metadata (title, fixed dates, traveler count, adding/removing days).
+- **Resilient server-side background generation (Phase B):** Make `bootstrap-itinerary` asynchronous (`202 Accepted` + `ai_jobs` polling + `sessionStorage` resume) so locking the phone, switching apps, or refreshing never interrupts notebook generation; trigger `media/enrich` automatically server-side on completion.
+- **PWA Push Notifications (Phase C):** Optional Web Push (`web-push` + VAPID keys + `push_subscriptions` table + `sw.js` `push`/`notificationclick` handlers) offering an explicit *"Avisar-me quando estiver pronto"* opt-in when running as an installed PWA.
+- **Photo management & astronomical sunset:** Allow uploading/swapping trip cover, day covers, and stop photos; compute exact solar sunset locally from `(lat, lng, date)` for dated trips beyond Open-Meteo's 16-day forecast horizon.
+- **Operational hygiene:** Automated SQLite backup script (`sqlite3 .backup`) and baseline automated tests (cost calculations, schedule resequencing, auth/security helpers, and core API smoke tests).
+
+### `0.5` · Multi-City Journeys & Deeper Group Collaboration
+- **Multi-city trips:** Ordered multi-destination selector in `/new` with night splits per city, per-day city/coordinate context (`days.cityName/centerLat/centerLng`) for daily weather & local search, and date-scoped active stay resolution in `TripWorkspace` / `TripMap`.
+- **Per-trip traveler roster (`trip_travelers`):** Lightweight traveler list showing who joined and which pace (A/B) each friend prefers.
+- **Offline polish:** Clean offline state for the map canvas (when external vector tiles are unreachable) and queued offline mutations for group votes/suggestions.
+
+### `1.0` · Organizer Accounts & Subscription Plan
+- Replace global `ADMIN_PIN` with proper user accounts (`users`, `trip_members`) and strict per-organizer isolation across private trips.
+- Clean separation between free traveler/notebook access and the **Organizer plan** (advanced AI planning, multi-trip quotas, and group tools).
+- Extensible multi-locale content storage beyond fixed `pt-PT`/`en` columns.

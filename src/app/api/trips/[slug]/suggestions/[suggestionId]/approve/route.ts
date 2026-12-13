@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { groupSuggestions, stops, trips } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
+import { isSameOriginRequest } from "@/lib/security";
 
 const actionSchema = z.object({
   action: z.enum(["approve", "archive"]),
@@ -15,6 +16,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string; suggestionId: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   const { slug, suggestionId } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });

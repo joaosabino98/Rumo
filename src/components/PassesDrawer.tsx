@@ -225,7 +225,11 @@ export function PassesDrawer({
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-garnet)]">
                 <Home className="h-4 w-4" />
                 <span>
-                  {stay.startDate} – {stay.endDate}
+                  {stay.startDate && stay.endDate
+                    ? `${stay.startDate} – ${stay.endDate}`
+                    : locale === "pt-PT"
+                    ? "Datas por definir"
+                    : "Flexible dates"}
                 </span>
               </div>
               <h4 className="mt-2 font-display text-2xl font-medium text-[var(--ink-primary)]">

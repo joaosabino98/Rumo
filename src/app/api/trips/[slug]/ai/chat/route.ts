@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { isOrganizerAuthenticated } from "@/lib/auth";
 import { runAiJob } from "@/lib/ai";
+import { isSameOriginRequest } from "@/lib/security";
 import {
   GUIDE_SYSTEM_PROMPT,
   buildTripContextSummary,
@@ -44,6 +45,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json(

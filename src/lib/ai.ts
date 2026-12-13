@@ -6,8 +6,10 @@ import { aiJobs } from "@/db/schema";
 
 export type AiJobType =
   | "full_plan"
+  | "bootstrap_itinerary"
   | "reoptimize_day"
   | "discover_places"
+  | "recommend_areas"
   | "parse_flight"
   | "trip_chat";
 
@@ -29,7 +31,7 @@ export interface ResolvedAiConfig {
 }
 
 export interface AiJsonCallOptions {
-  tripId: string;
+  tripId?: string;
   jobType: AiJobType;
   systemPrompt: string;
   userPrompt: string;
@@ -393,6 +395,7 @@ function resolveGeminiThinkingLevel(jobType: AiJobType): GeminiThinkingLevel {
 
   if (
     jobType === "discover_places" ||
+    jobType === "recommend_areas" ||
     jobType === "parse_flight" ||
     jobType === "trip_chat"
   ) {
@@ -626,17 +629,19 @@ export async function runAiJob<T>(
   const jobId = `job-${crypto.randomUUID().slice(0, 12)}`;
   const now = new Date().toISOString();
 
-  await safeRecordJobCreate({
-    id: jobId,
-    tripId: options.tripId,
-    jobType: options.jobType,
-    inputJson: JSON.stringify({
-      promptPreview: options.userPrompt.slice(0, 400),
-      schemaName: options.schemaName,
-      provider: config.provider,
-    }),
-    createdAt: now,
-  });
+  if (options.tripId) {
+    await safeRecordJobCreate({
+      id: jobId,
+      tripId: options.tripId,
+      jobType: options.jobType,
+      inputJson: JSON.stringify({
+        promptPreview: options.userPrompt.slice(0, 400),
+        schemaName: options.schemaName,
+        provider: config.provider,
+      }),
+      createdAt: now,
+    });
+  }
 
   const configuredConcurrency = Number(process.env.AI_CONCURRENCY);
   const maxConcurrency =

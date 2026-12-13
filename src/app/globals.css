@@ -127,10 +127,39 @@ h3,
   animation: rumoFadeUp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes rumoCompassRock {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+.rumo-compass-rock {
+  animation: rumoCompassRock 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes rumoProgressSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.rumo-progress-sweep {
+  animation: rumoProgressSweep 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   .rumo-hero-photo,
-  .rumo-fade-up {
+  .rumo-fade-up,
+  .rumo-compass-rock,
+  .rumo-progress-sweep {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

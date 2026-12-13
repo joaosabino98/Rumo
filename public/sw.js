@@ -1,9 +1,8 @@
-const CACHE_NAME = "rumo-shell-v7";
-const API_CACHE = "rumo-api-v4";
+const CACHE_NAME = "rumo-shell-v8";
+const API_CACHE = "rumo-api-v5";
 
 const SHELL_URLS = [
   "/",
-  "/t/viena-2026",
   "/manifest.json",
   "/favicon.ico",
   "/icon.svg",
@@ -39,7 +38,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for trip API payloads, falling back to cached response
+  // Network-first for trip API payloads, falling back to cached response when offline
   if (url.pathname.startsWith("/api/trips")) {
     event.respondWith(
       fetch(request)
@@ -55,26 +54,44 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Stale-while-revalidate for pages and static assets
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
+  // Cache-first only for static images & local cached media
+  if (
+    url.pathname.startsWith("/api/media/") ||
+    url.pathname.startsWith("/images/")
+  ) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // Network-first for navigations and app bundles so updates take effect immediately,
+  // while still serving cached shell/pages seamlessly offline
+  if (
+    request.mode === "navigate" ||
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/t/") ||
+    url.pathname === "/"
+  ) {
+    event.respondWith(
+      fetch(request)
         .then((response) => {
-          if (
-            response.ok &&
-            (url.pathname.startsWith("/_next/") ||
-              url.pathname.startsWith("/t/") ||
-              url.pathname.startsWith("/api/media/") ||
-              url.pathname.startsWith("/images/") ||
-              url.pathname === "/")
-          ) {
+          if (response.ok) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
-  );
+        .catch(() => caches.match(request))
+    );
+  }
 });

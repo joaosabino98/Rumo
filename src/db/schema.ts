@@ -19,6 +19,9 @@ export const trips = sqliteTable("trips", {
   travelerCount: integer("traveler_count").notNull().default(2),
   startDate: text("start_date").notNull(),
   endDate: text("end_date").notNull(),
+  datesFlexible: integer("dates_flexible", { mode: "boolean" })
+    .notNull()
+    .default(false),
   defaultLocale: text("default_locale").notNull().default("pt-PT"),
   isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
   isFeatured: integer("is_featured", { mode: "boolean" }).notNull().default(false),

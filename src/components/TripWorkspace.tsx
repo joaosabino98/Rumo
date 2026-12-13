@@ -291,6 +291,11 @@ export function TripWorkspace({
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [showCloseTripModal, setShowCloseTripModal] = useState(false);
+  const [showSetDatesModal, setShowSetDatesModal] = useState(false);
+  const [setDatesStart, setSetDatesStart] = useState(initialData.trip.startDate || "");
+  const [setDatesEnd, setSetDatesEnd] = useState(initialData.trip.endDate || "");
+  const [savingDates, setSavingDates] = useState(false);
+  const [setDatesError, setSetDatesError] = useState("");
   const [dismissedCloseBanner, setDismissedCloseBanner] = useState(false);
   const [showAddStop, setShowAddStop] = useState(false);
   const [editingStop, setEditingStop] = useState<StopRow | null>(null);
@@ -453,10 +458,20 @@ export function TripWorkspace({
     }
 
     const isPrivateView = initialData.hasPrivateAccess ?? true;
+    const hasForks = initialData.stops.some(
+      (s) => s.dayId !== null && (s.optionKey === "a" || s.optionKey === "b")
+    );
     if (isPrivateView) {
       const onboarded = window.localStorage.getItem(`rumo_onboarded_${slug}`);
-      if (!onboarded || !savedName.trim()) {
+      if (!savedName.trim()) {
         setOnboardingMode("full");
+      } else if (!onboarded) {
+        if (hasForks) {
+          setOnboardingMode("cards_only");
+        } else {
+          window.localStorage.setItem(`rumo_onboarded_${slug}`, "1");
+          setOnboardingMode(null);
+        }
       }
     } else {
       setOnboardingMode(null);
@@ -612,6 +627,21 @@ export function TripWorkspace({
       setSyncing(false);
     }
   }, [data.trip.slug]);
+
+  // Gently pick up background-enriched stop photos if a brand-new trip was just opened
+  const didBackgroundPhotoCheckRef = useRef(false);
+  useEffect(() => {
+    if (didBackgroundPhotoCheckRef.current) return;
+    const hasUnillustratedStops =
+      data.stops.length > 0 &&
+      !data.stops.some((s) => (s.imageUrl || "").trim());
+    if (!hasUnillustratedStops || !navigator.onLine) return;
+    didBackgroundPhotoCheckRef.current = true;
+    const timer = setTimeout(() => {
+      void refreshTrip();
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [data.stops, refreshTrip]);
 
   async function handleLogoutOrganizer() {
     await fetch(`/api/trips/${data.trip.slug}/auth`, { method: "DELETE" });
@@ -792,7 +822,9 @@ export function TripWorkspace({
           } else if (targetDay) {
             const td = formatShortDate(targetDay.date, locale);
             setScheduleToast({
-              title: `${t.day} ${targetDay.dayIndex} · ${td.weekday} ${td.dayNum}`,
+              title: td.dayNum
+                ? `${t.day} ${targetDay.dayIndex} · ${td.weekday} ${td.dayNum}`
+                : `${t.day} ${targetDay.dayIndex}`,
               summary:
                 locale === "pt-PT"
                   ? `${stop.name} passado para o Dia ${targetDay.dayIndex}.`
@@ -1134,8 +1166,15 @@ export function TripWorkspace({
   const hasPrivateAccess = data.hasPrivateAccess ?? true;
   const isPublicGuideView = !hasPrivateAccess;
   const todayIso = new Date().toISOString().slice(0, 10);
+  const isFlexibleDates = Boolean(
+    data.trip.datesFlexible ||
+      !data.trip.startDate ||
+      !data.trip.endDate ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(data.trip.endDate)
+  );
   const showPostTripBanner =
     data.isOrganizer &&
+    !isFlexibleDates &&
     data.trip.endDate < todayIso &&
     data.trip.status !== "archived" &&
     !dismissedCloseBanner;
@@ -1496,7 +1535,8 @@ export function TripWorkspace({
                   className="h-2 w-2 rounded-full"
                   style={{ backgroundColor: d.themeColorHex }}
                 />
-                {t.day} {d.dayIndex} · {dShort.weekday} {dShort.dayNum}
+                {t.day} {d.dayIndex}
+                {dShort.dayNum ? ` · ${dShort.weekday} ${dShort.dayNum}` : ""}
               </button>
             );
           })}
@@ -2289,8 +2329,10 @@ export function TripWorkspace({
                         className="h-2.5 w-2.5 rounded-full"
                         style={{ backgroundColor: activeDay.themeColorHex }}
                       />
-                      {t.day} {activeDay.dayIndex} · {activeShortDate.weekday},{" "}
-                      {activeShortDate.dayNum} {activeShortDate.month}
+                      {t.day} {activeDay.dayIndex}
+                      {activeShortDate.dayNum
+                        ? ` · ${activeShortDate.weekday}, ${activeShortDate.dayNum} ${activeShortDate.month}`
+                        : ""}
                     </span>
 
                     {activeWeather && (
@@ -2317,11 +2359,30 @@ export function TripWorkspace({
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs font-medium tabular-nums text-white/85 sm:text-sm">
-                    {data.trip.destinationName} · {data.trip.startDate} –{" "}
-                    {data.trip.endDate} · {data.trip.travelerCount}{" "}
-                    {t.travelers}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-medium tabular-nums text-white/85 sm:text-sm">
+                    <span>
+                      {data.trip.destinationName} ·{" "}
+                      {isFlexibleDates
+                        ? locale === "pt-PT"
+                          ? "Datas por definir"
+                          : "Flexible dates"
+                        : `${data.trip.startDate} – ${data.trip.endDate}`}{" "}
+                      · {data.trip.travelerCount} {t.travelers}
+                    </span>
+                    {isFlexibleDates && data.isOrganizer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSetDatesError("");
+                          setShowSetDatesModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-white/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#E6C27A] backdrop-blur-md hover:bg-white/20"
+                      >
+                        <CalendarDays className="h-3 w-3" />
+                        {locale === "pt-PT" ? "Definir datas" : "Set dates"}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 <h1 className="mt-2.5 font-display text-3xl font-medium leading-[1.08] text-white sm:text-4xl lg:text-5xl">
@@ -2476,7 +2537,9 @@ export function TripWorkspace({
                   >
                     <div className="flex items-center gap-2 text-xs font-semibold tabular-nums">
                       <span>
-                        {dInfo.weekday} {dInfo.dayNum}
+                        {dInfo.dayNum
+                          ? `${dInfo.weekday} ${dInfo.dayNum}`
+                          : `${t.day} ${day.dayIndex}`}
                       </span>
                       {hasFork && (
                         <span
@@ -2843,9 +2906,12 @@ export function TripWorkspace({
                     {groupedDaysForRender.map(({ day, allDayStops }) => {
                       if (allDayStops.length === 0) return null;
                       const dShort = formatShortDate(day.date, locale);
-                      const dayWeather = weatherByDate.get(day.date);
-                      const sunsetMins =
-                        parseMinutes(dayWeather?.sunset || "16:04") ?? 964;
+                      const dayWeather = day.date
+                        ? weatherByDate.get(day.date)
+                        : undefined;
+                      const sunsetMins = dayWeather?.sunset
+                        ? parseMinutes(dayWeather.sunset)
+                        : null;
                       const dayCostA = computeDayOptionCost(allDayStops, "a");
                       const dayCostB = computeDayOptionCost(allDayStops, "b");
                       const hasForkOnDay = dayHasFork(allDayStops);
@@ -2881,8 +2947,10 @@ export function TripWorkspace({
                                     }}
                                   />
                                   <span>
-                                    {t.day} {day.dayIndex} · {dShort.weekday},{" "}
-                                    {dShort.dayNum} {dShort.month}
+                                    {t.day} {day.dayIndex}
+                                    {dShort.dayNum
+                                      ? ` · ${dShort.weekday}, ${dShort.dayNum} ${dShort.month}`
+                                      : ""}
                                   </span>
                                   {isDayCustom && (
                                     <span className="rounded-full bg-[#A67C2E]/15 px-2 py-0.2 text-[10px] font-semibold text-[#8A6218]">
@@ -2984,6 +3052,7 @@ export function TripWorkspace({
                                 : null;
                               const currStart = parseMinutes(stop.plannedStart);
                               const crossedSunset =
+                                sunsetMins !== null &&
                                 prevStart !== null &&
                                 currStart !== null &&
                                 prevStart < sunsetMins &&
@@ -3065,13 +3134,13 @@ export function TripWorkspace({
                                     </div>
                                   )}
 
-                                  {crossedSunset && (
+                                  {crossedSunset && dayWeather?.sunset && (
                                     <div className="flex items-center justify-between gap-4 rounded-2xl bg-[var(--bg-night)] px-5 py-4 text-xs text-white/90">
                                       <div className="flex items-center gap-3">
                                         <Sunset className="h-4 w-4 shrink-0 text-[#E6C27A]" />
                                         <p className="leading-relaxed">
                                           <strong className="font-semibold tabular-nums text-[#E6C27A]">
-                                            {dayWeather?.sunset || "16:04"}
+                                            {dayWeather.sunset}
                                           </strong>{" "}
                                           ·{" "}
                                           {locale === "pt-PT"
@@ -3785,6 +3854,129 @@ export function TripWorkspace({
           onClose={() => setShowCloseTripModal(false)}
           onSaved={refreshTrip}
         />
+      )}
+
+      {showSetDatesModal && data.isOrganizer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B111C]/70 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--ink-primary)] shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-2xl font-medium">
+                {locale === "pt-PT" ? "Definir datas da viagem" : "Set trip dates"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSetDatesModal(false)}
+                className="rounded-full p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-stone)]"
+                aria-label={t.close}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-1.5 text-xs text-[var(--ink-secondary)]">
+              {locale === "pt-PT"
+                ? "Atualiza todos os dias do caderno e ativa a meteorologia."
+                : "Updates all notebook days and enables weather forecasts."}
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!setDatesStart || !setDatesEnd || setDatesEnd < setDatesStart) {
+                  setSetDatesError(
+                    locale === "pt-PT"
+                      ? "Escolhe uma data de regresso igual ou posterior à ida."
+                      : "End date must be on or after start date."
+                  );
+                  return;
+                }
+                setSavingDates(true);
+                setSetDatesError("");
+                try {
+                  const res = await fetch(
+                    `/api/trips/${data.trip.slug}/settings`,
+                    {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        startDate: setDatesStart,
+                        endDate: setDatesEnd,
+                      }),
+                    }
+                  );
+                  if (!res.ok) {
+                    setSetDatesError(
+                      locale === "pt-PT"
+                        ? "Não foi possível guardar as datas."
+                        : "Could not save dates."
+                    );
+                  } else {
+                    setShowSetDatesModal(false);
+                    await refreshTrip();
+                  }
+                } finally {
+                  setSavingDates(false);
+                }
+              }}
+              className="mt-4 space-y-3"
+            >
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+                  {t.startDateLabel}
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={setDatesStart}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSetDatesStart(next);
+                    if (!setDatesEnd || setDatesEnd < next) {
+                      setSetDatesEnd(next);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm tabular-nums text-[var(--ink-primary)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--ink-secondary)]">
+                  {t.endDateLabel}
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={setDatesStart || undefined}
+                  value={setDatesEnd}
+                  onChange={(e) => setSetDatesEnd(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm tabular-nums text-[var(--ink-primary)]"
+                />
+              </div>
+              {setDatesError && (
+                <p className="text-xs font-medium text-[#8E1B2E]">
+                  {setDatesError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSetDatesModal(false)}
+                  className="rounded-full border border-[var(--border-hairline)] bg-white px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)]"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDates}
+                  className="rounded-full bg-[var(--ink-primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[#243044] disabled:opacity-50"
+                >
+                  {savingDates ? "..." : locale === "pt-PT" ? "Guardar" : "Save"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {showPinModal && (

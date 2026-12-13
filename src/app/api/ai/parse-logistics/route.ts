@@ -10,7 +10,7 @@ import { isSameOriginRequest } from "@/lib/security";
 
 const parseSchema = z.object({
   rawText: z.string().min(8).max(4000),
-  tripSlug: z.string().min(1).max(120),
+  tripSlug: z.string().min(1).max(120).optional(),
   saveToTrip: z.boolean().default(false),
 });
 
@@ -46,15 +46,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });
   }
 
-  const [trip] = await db
-    .select({ id: trips.id })
-    .from(trips)
-    .where(eq(trips.slug, tripSlug))
-    .limit(1);
-  if (!trip) {
-    return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+  let tripId: string | undefined;
+  if (tripSlug) {
+    const [trip] = await db
+      .select({ id: trips.id })
+      .from(trips)
+      .where(eq(trips.slug, tripSlug))
+      .limit(1);
+    if (!trip) {
+      return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+    }
+    tripId = trip.id;
+  } else if (saveToTrip) {
+    return NextResponse.json(
+      { error: "tripSlug is required when saveToTrip is true" },
+      { status: 400 }
+    );
   }
-  const tripId = trip.id;
 
   try {
     const { jobId, data } = await runAiJob<ParsedLogistics>({
@@ -105,7 +113,7 @@ export async function POST(req: Request) {
       },
     });
 
-    if (saveToTrip && tripSlug && data.legs.length > 0) {
+    if (saveToTrip && tripId && data.legs.length > 0) {
       for (const leg of data.legs) {
         await db.insert(transportLegs).values({
           id: `leg-${crypto.randomUUID().slice(0, 10)}`,

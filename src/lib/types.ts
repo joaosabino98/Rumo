@@ -11,6 +11,7 @@ export interface TripRow {
   travelerCount: number;
   startDate: string;
   endDate: string;
+  datesFlexible?: boolean;
   defaultLocale: string;
   isPublic: boolean;
   isFeatured?: boolean;

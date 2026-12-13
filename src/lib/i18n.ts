@@ -476,8 +476,14 @@ export const dictionary = {
 export type Dict = (typeof dictionary)[Locale];
 
 export function formatShortDate(dateStr: string, locale: Locale): { weekday: string; dayNum: string; month: string } {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return { weekday: "", dayNum: "", month: "" };
+  }
   const [y, m, d] = dateStr.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  if (Number.isNaN(date.getTime())) {
+    return { weekday: "", dayNum: "", month: "" };
+  }
   const intlLocale = locale === "pt-PT" ? "pt-PT" : "en-GB";
   const weekday = new Intl.DateTimeFormat(intlLocale, { weekday: "short", timeZone: "UTC" })
     .format(date)

@@ -13,6 +13,7 @@ import {
 import { isOrganizerAuthenticated } from "@/lib/auth";
 import { runAiJob } from "@/lib/ai";
 import { resequenceDayStops } from "@/lib/resequence";
+import { isSameOriginRequest } from "@/lib/security";
 
 const reoptSchema = z.object({
   dayId: z.string().min(1),
@@ -106,6 +107,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json({ error: "Organizer PIN required" }, { status: 401 });
@@ -139,12 +143,17 @@ export async function POST(
         .where(eq(stops.tripId, trip.id))
         .orderBy(asc(stops.sortOrder)),
       db.select().from(stays).where(eq(stays.tripId, trip.id)),
-      db
-        .select()
-        .from(weatherCache)
-        .where(
-          and(eq(weatherCache.tripId, trip.id), eq(weatherCache.date, day.date))
-        ),
+      day.date
+        ? db
+            .select()
+            .from(weatherCache)
+            .where(
+              and(
+                eq(weatherCache.tripId, trip.id),
+                eq(weatherCache.date, day.date)
+              )
+            )
+        : Promise.resolve([]),
       db
         .select()
         .from(itineraryOptions)

@@ -668,13 +668,15 @@ export function AddStopModal({
                         <span>
                           {t.day} {d.dayIndex}
                         </span>
-                        <span
-                          className={`text-[10px] font-normal ${
-                            active ? "text-white/75" : "text-[var(--ink-muted)]"
-                          }`}
-                        >
-                          {dateMeta.dayNum} {dateMeta.month}
-                        </span>
+                        {dateMeta.dayNum && (
+                          <span
+                            className={`text-[10px] font-normal ${
+                              active ? "text-white/75" : "text-[var(--ink-muted)]"
+                            }`}
+                          >
+                            {dateMeta.dayNum} {dateMeta.month}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

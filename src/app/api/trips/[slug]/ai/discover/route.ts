@@ -8,6 +8,7 @@ import { runAiJob } from "@/lib/ai";
 import { searchPhotonPlaces } from "@/lib/photon";
 import { haversineMeters } from "@/lib/geo";
 import { resolvePlacePhoto } from "@/lib/place-photos";
+import { isSameOriginRequest } from "@/lib/security";
 
 const discoverSchema = z.object({
   prompt: z.string().min(3).max(400),
@@ -52,6 +53,9 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ slug: string }> }
 ) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   const { slug } = await context.params;
   if (!(await isOrganizerAuthenticated(slug))) {
     return NextResponse.json(
@@ -127,7 +131,7 @@ export async function POST(
       systemPrompt:
         "You are Rumo's local travel scout. Suggest 3 to 5 real, specific places in the trip destination matching the organizer's request. Prioritize places easily reachable by public transit (metro, tram, bus, train) or within a 1 km walk of the group's daily areas. Keep authentic local venue names and accurate street addresses and WGS84 coordinates. Never use internal technical terms in explanations. Provide concise bilingual explanations (pt-PT and en).",
       userPrompt: `Destination: ${trip.destinationName} (${trip.centerLat}, ${trip.centerLng})
-Dates: ${trip.startDate} to ${trip.endDate} · Group size: ${trip.travelerCount}
+Dates: ${trip.datesFlexible || !trip.startDate || !trip.endDate ? `${tripDays.length} days (flexible dates)` : `${trip.startDate} to ${trip.endDate}`} · Group size: ${trip.travelerCount}
 Existing itinerary stops (do not duplicate): ${existingNames || "none"}
 Organizer query (${parsed.data.locale}): "${parsed.data.prompt}"`,
       jsonSchema: {
